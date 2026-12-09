@@ -7,3 +7,5 @@ __pycache__/
 .cache/
 build/
 dist/
+work_dirs/
+work_dirs

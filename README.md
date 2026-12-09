@@ -71,7 +71,11 @@ actions = result["actions"]
 
 Images are HWC `uint8` RGB. `state` is a finite `float32[14]` vector. The response contains absolute joint targets as `float32[16, 14]`, with layout `[left joints (6), left gripper, right joints (6), right gripper]`. Joints are in radians; native gripper commands use 0 for closed and 1 for open. Training actions are at 30 Hz. This server uses the standard OpenPI protocol without RTC conditioning.
 
-The first request generates the robot demonstration. Later requests reuse it. Reset between episodes by sending `{"kind": "reset"}` over the WebSocket. To select another server-side human video without reloading weights, send `{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}`. The reply confirms the operation. A `{"kind": "shutdown"}` message stops the server.
+The first request generates the robot demonstration. Later requests reuse it.
+
+The server saves the generated video once per episode to `outputs/episode-XXXX/robot_video.mp4`, with the source demonstration and video settings in `metadata.json`. Use `--output-dir PATH` to change the destination and `--video-fps FPS` to change the default 15 FPS playback rate. Episode directories continue numbering across restarts.
+
+Reset between episodes by sending `{"kind": "reset"}` over the WebSocket. To select another server-side human video without reloading weights, send `{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}`. The reply confirms the operation. A `{"kind": "shutdown"}` message stops the server.
 
 Run the included client against a running server:
 

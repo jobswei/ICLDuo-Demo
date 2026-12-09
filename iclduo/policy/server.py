@@ -1,25 +1,34 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import Any
 
+import imageio.v2 as imageio
 import numpy as np
 import torch
 from einops import rearrange
 from PIL import Image
 
+from ..logger import rank0_logger as logger
 from ..pipelines.iclduo import ICLDuoPipeline
 from ..utils.data.action import concate_action
 from .websocket_policy_server import WebsocketPolicyServer
 
 
 class OpenPiPolicyService:
-    def __init__(self, pipeline: ICLDuoPipeline, camera_keys: list[str]) -> None:
+    def __init__(self, pipeline: ICLDuoPipeline, camera_keys: list[str],
+                 output_dir: Path | None = None, video_fps: float = 15.0) -> None:
         if len(camera_keys) != 3 or len(set(camera_keys)) != 3:
             raise ValueError('Provide three unique camera names in head, left, right order.')
+        if not np.isfinite(video_fps) or video_fps <= 0:
+            raise ValueError('Video FPS must be finite and positive.')
         self.pipeline = pipeline
         self.camera_keys = camera_keys
+        self.output_dir = output_dir.expanduser().resolve() if output_dir is not None else None
+        self.video_fps = video_fps
+        self._robot_video_saved = False
         self.action_dim = len(pipeline.action_mask)
         self.metadata = {
             'server_name': 'ICLDuo',
@@ -32,15 +41,47 @@ class OpenPiPolicyService:
             'supports_reset': True,
             'supports_set_human_demo': True,
         }
+        if self.output_dir is not None:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            self.metadata['output_dir'] = str(self.output_dir)
 
     def reset(self) -> None:
         self.pipeline.reset()
+        self._robot_video_saved = False
+        self.metadata.pop('episode_index', None)
+        self.metadata.pop('robot_video_path', None)
 
     def set_human_demo(self, demo_path: Path) -> dict[str, Any]:
         demo_path = demo_path.expanduser().resolve()
         self.pipeline.set_demo_video(demo_path)
+        self.reset()
         self.metadata['human_demo'] = str(demo_path)
         return dict(self.metadata)
+
+    def _save_robot_video(self) -> None:
+        video = self.pipeline._robot_video
+        if self.output_dir is None or video is None or self._robot_video_saved:
+            return
+        episode_index = max(
+            (int(path.name.removeprefix('episode-')) for path in self.output_dir.glob('episode-*')
+             if path.is_dir() and path.name.removeprefix('episode-').isdigit()), default=-1,
+        ) + 1
+        episode_dir = self.output_dir / f'episode-{episode_index:04d}'
+        episode_dir.mkdir(exist_ok=False)
+        frames = video[0, 0].detach().cpu().numpy()
+        video_path = episode_dir / 'robot_video.mp4'
+        temporary_path = episode_dir / 'robot_video.pending.mp4'
+        with imageio.get_writer(temporary_path, fps=self.video_fps, codec='libx264',
+                                quality=9, macro_block_size=None) as writer:
+            for frame in frames:
+                writer.append_data(frame)
+        temporary_path.replace(video_path)
+        self.metadata.update({'episode_index': episode_index, 'robot_video_path': str(video_path)})
+        episode_metadata = {**self.metadata, 'video_fps': self.video_fps,
+                            'video_num_frames': len(frames), 'prompt': self.pipeline.prompt}
+        (episode_dir / 'metadata.json').write_text(json.dumps(episode_metadata, indent=2) + '\n')
+        self._robot_video_saved = True
+        logger.info('Saved generated robot demonstration to {}', video_path)
 
     @torch.inference_mode()
     def infer(self, observation: dict[str, Any]) -> dict[str, np.ndarray]:
@@ -61,7 +102,10 @@ class OpenPiPolicyService:
                 (self.pipeline.width, self.pipeline.height), Image.Resampling.BILINEAR,
             )
             frames.append(np.asarray(image))
-        prediction = self.pipeline.infer(np.stack(frames), prompt=prompt)
+        try:
+            prediction = self.pipeline.infer(np.stack(frames), prompt=prompt)
+        finally:
+            self._save_robot_video()
         actions = np.asarray(
             concate_action(prediction['actions'], self.pipeline.action_mask), dtype=np.float32,
         )
@@ -77,6 +121,8 @@ def main() -> None:
     parser.add_argument('--brain-config', type=Path, default=Path('configs/brain.yaml'))
     parser.add_argument('--act-config', type=Path, default=Path('configs/act.yaml'))
     parser.add_argument('--human-demo', type=Path)
+    parser.add_argument('--output-dir', type=Path, default=Path('outputs'))
+    parser.add_argument('--video-fps', type=float, default=15.0)
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--brain-device')
     parser.add_argument('--host', default='0.0.0.0')
@@ -87,7 +133,7 @@ def main() -> None:
         args.brain_config, args.act_config, device=args.device,
         brain_device=args.brain_device, torch_dtype=torch.bfloat16,
     )
-    service = OpenPiPolicyService(pipeline, args.camera_keys)
+    service = OpenPiPolicyService(pipeline, args.camera_keys, args.output_dir, args.video_fps)
     if args.human_demo is not None:
         service.set_human_demo(args.human_demo)
     WebsocketPolicyServer(service, args.host, args.port, service.metadata).serve_forever()

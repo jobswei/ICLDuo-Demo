@@ -18,6 +18,8 @@ dependencies = [
     "decord",
     "einops",
     "Pillow",
+    "imageio",
+    "imageio-ffmpeg",
     "ftfy",
     "regex",
     "sentencepiece",
