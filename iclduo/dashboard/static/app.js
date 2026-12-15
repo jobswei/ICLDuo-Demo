@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const ui = {status: null, selected: null, demos: [], switching: false, polling: false, editing: false, history: null, toastTimer: null};
+const ui = {status: null, selected: null, demos: [], switching: false, polling: false, editing: false, seedEditing: false, history: null, toastTimer: null};
 
 async function api(url, options = {}, timeout = 8000) {
   const controller = new AbortController();
@@ -59,6 +59,8 @@ function renderSelection() {
   $('switchButton').disabled = ui.switching || !ui.status?.online || !$('demoPathInput').value.trim();
   $('switchButton').textContent = ui.switching ? '正在切换…' : '切换 Demo';
   for (const id of ['demoPathInput', 'previewButton', 'directoryButton', 'directoryInput']) $(id).disabled = ui.switching;
+  $('seedInput').disabled = ui.switching || !ui.status?.online || !ui.status?.supports_set_seed;
+  $('seedButton').disabled = $('seedInput').disabled;
 }
 
 function selectPreview(video) {
@@ -158,6 +160,8 @@ function renderStatus(data) {
   setText('brainSteps', `${data.brain_steps} 步去噪`);
   setText('actSteps', `${data.act_steps} 步去噪`);
   setText('videoCount', String(data.video_count));
+  setText('currentSeed', data.policy_seed ?? '—');
+  if (!ui.seedEditing) $('seedInput').value = data.policy_seed ?? '';
   setText('currentDemoPath', data.current_demo?.path || '尚未配置 demo');
   setText('outputDirectory', data.output_dir || '—');
   setText('updatedAt', `${new Date(data.updated * 1000).toLocaleTimeString('zh-CN', {hour12:false})} 已同步`);
@@ -200,6 +204,25 @@ $('switchForm').addEventListener('submit', async event => {
     renderStatus(await api('/api/status'));
     selectPreview(ui.status.current_demo);
     toast('Demo 已切换，启动配置已保存。下一次首次推理将生成新视频。');
+  } catch (error) { toast(error.message, true); }
+  finally { ui.switching = false; renderSelection(); renderLibrary(); }
+});
+$('seedInput').addEventListener('input', () => {ui.seedEditing = true;});
+$('seedForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (ui.switching || !ui.status?.online || !ui.status?.supports_set_seed) return;
+  const seed = Number($('seedInput').value);
+  if (!$('seedInput').value.trim() || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+    return toast('Seed 必须是 0 到 4294967295 之间的整数', true);
+  }
+  ui.switching = true; renderSelection(); renderLibrary();
+  try {
+    await api('/api/seed', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({seed})}, 125000);
+    ui.seedEditing = false;
+    ui.history = null;
+    $('followLatest').checked = true;
+    renderStatus(await api('/api/status'));
+    toast(`Policy Seed 已设为 ${seed}，当前 episode 已重置，启动配置已保存。`);
   } catch (error) { toast(error.message, true); }
   finally { ui.switching = false; renderSelection(); renderLibrary(); }
 });

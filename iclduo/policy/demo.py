@@ -78,3 +78,50 @@ def switch_demo(demo: Path, state_file: Path) -> dict:
         except OSError as error:
             raise RuntimeError(f'服务已切换，但启动配置保存失败：{error}') from error
     return metadata
+
+
+def set_policy_seed(seed: int, state_file: Path) -> dict:
+    if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
+        raise ValueError('Seed must be an integer between 0 and 4294967295')
+    with switch_lock(state_file):
+        state = json.loads(state_file.read_text())
+        run_dir = Path(state['run_dir'])
+        launch_path = Path(state['launch_script'])
+        lines = launch_path.read_text().splitlines(keepends=True)
+        matches = [index for index, line in enumerate(lines)
+                   if line.strip().startswith('--seed ')]
+        if len(matches) > 1:
+            raise ValueError('Launch script contains multiple --seed arguments')
+        if matches:
+            index = matches[0]
+            line = lines[index]
+            indent = line[:len(line) - len(line.lstrip())]
+            continuation = ' ' + chr(92) if line.rstrip().endswith(chr(92)) else ''
+            lines[index] = f'{indent}--seed {seed}{continuation}\n'
+        else:
+            demo_lines = [index for index, line in enumerate(lines)
+                          if line.strip().startswith('--human-demo ')]
+            if len(demo_lines) != 1:
+                raise ValueError('Launch script requires a unique --human-demo argument')
+            lines.insert(demo_lines[0], f'  --seed {seed} ' + chr(92) + '\n')
+        readiness_path = run_dir / 'readiness.json'
+        readiness = json.loads(readiness_path.read_text())
+        port = int(state['listen'].rsplit(':', 1)[1])
+        with connect(f'ws://127.0.0.1:{port}', compression=None, max_size=None,
+                     open_timeout=10) as websocket:
+            unpackb(websocket.recv(timeout=30))
+            websocket.send(Packer().pack({'kind': 'set_seed', 'payload': {'seed': seed}}))
+            response = unpackb(websocket.recv(timeout=120))
+        if response.get('status') != 'policy_seed_updated':
+            raise RuntimeError(response.get('error', str(response)))
+        metadata = response['metadata']
+        if metadata.get('policy_seed') != seed:
+            raise RuntimeError('Policy returned a different seed')
+        try:
+            atomic_write(launch_path, ''.join(lines))
+            for destination_path, data in [(state_file, state), (readiness_path, readiness)]:
+                data.update(policy_seed=seed, websocket_metadata=metadata)
+                atomic_write(destination_path, json.dumps(data, indent=2) + '\n')
+        except OSError as error:
+            raise RuntimeError(f'Policy seed updated but persistence failed: {error}') from error
+    return metadata

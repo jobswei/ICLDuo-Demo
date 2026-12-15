@@ -637,9 +637,12 @@ class ICLDuoPipeline(nn.Module):
         action_channel_mask = self.build_action_channel_mask(self.action_dim,
                                                              device=self.device)[None,
                                                                                  None]
+        action_generator = (None if seed is None else
+                            torch.Generator(self.device).manual_seed(seed))
         action_latents = torch.randn(batch_size,
                                      self.action_horizon,
                                      self.action_dim,
+                                     generator=action_generator,
                                      device=self.device,
                                      dtype=torch.float32) * action_channel_mask
         try:

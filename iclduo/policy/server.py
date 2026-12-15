@@ -30,6 +30,9 @@ class OpenPiPolicyService:
         self.video_fps = video_fps
         self._robot_video_saved = False
         self.action_dim = len(pipeline.action_mask)
+        action_seed = pipeline.policy_inference_cfg.seed
+        brain_seed = (pipeline.brain.policy_inference_cfg.seed
+                      if pipeline.brain is not None else None)
         self.metadata = {
             'server_name': 'ICLDuo',
             'policy': 'ICLDuo',
@@ -40,6 +43,8 @@ class OpenPiPolicyService:
             'supports_rtc': False,
             'supports_reset': True,
             'supports_set_human_demo': True,
+            'supports_set_seed': True,
+            'policy_seed': action_seed if brain_seed == action_seed else None,
         }
         if self.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -56,6 +61,18 @@ class OpenPiPolicyService:
         self.pipeline.set_demo_video(demo_path)
         self.reset()
         self.metadata['human_demo'] = str(demo_path)
+        return dict(self.metadata)
+
+    def set_seed(self, seed: int) -> dict[str, Any]:
+        if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
+            raise ValueError('Policy seed must be an integer between 0 and 4294967295')
+        if self.pipeline.brain is None:
+            raise RuntimeError('The policy has no brain pipeline.')
+        self.pipeline.policy_inference_cfg.seed = seed
+        self.pipeline.brain.policy_inference_cfg.seed = seed
+        self.metadata['policy_seed'] = seed
+        self.reset()
+        logger.info('Changed policy seed to {} and reset the current episode', seed)
         return dict(self.metadata)
 
     def _save_robot_video(self) -> None:
@@ -121,6 +138,7 @@ def main() -> None:
     parser.add_argument('--brain-config', type=Path, default=Path('configs/brain.yaml'))
     parser.add_argument('--act-config', type=Path, default=Path('configs/act.yaml'))
     parser.add_argument('--human-demo', type=Path)
+    parser.add_argument('--seed', type=int, help='Override both brain and action seeds')
     parser.add_argument('--output-dir', type=Path, default=Path('outputs'))
     parser.add_argument('--video-fps', type=float, default=15.0)
     parser.add_argument('--device', default='cuda:0')
@@ -129,11 +147,15 @@ def main() -> None:
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--camera-keys', nargs=3, default=['head', 'hand_left', 'hand_right'])
     args = parser.parse_args()
+    if args.seed is not None and not 0 <= args.seed <= 2**32 - 1:
+        parser.error('--seed must be between 0 and 4294967295')
     pipeline = ICLDuoPipeline.from_configs(
         args.brain_config, args.act_config, device=args.device,
         brain_device=args.brain_device, torch_dtype=torch.bfloat16,
     )
     service = OpenPiPolicyService(pipeline, args.camera_keys, args.output_dir, args.video_fps)
+    if args.seed is not None:
+        service.set_seed(args.seed)
     if args.human_demo is not None:
         service.set_human_demo(args.human_demo)
     WebsocketPolicyServer(service, args.host, args.port, service.metadata).serve_forever()

@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import yaml
 from websockets.sync.client import connect
 
-from ..policy.demo import switch_demo
+from ..policy.demo import set_policy_seed, switch_demo
 from ..policy.msgpack_numpy import unpackb
 
 STATIC = Path(__file__).with_name('static')
@@ -123,6 +123,8 @@ class Dashboard:
             experiment = str(brain['model']['pretrained_state_dict']).lower()
             task = 'Cube' if 'cube' in experiment else 'Draw' if 'draw' in experiment else 'Sort'
             result = {'online': online, 'error': error, 'task': task, 'port': port,
+                      'policy_seed': metadata.get('policy_seed'),
+                      'supports_set_seed': bool(metadata.get('supports_set_seed')),
                       'brain_checkpoint': checkpoint(brain), 'act_checkpoint': checkpoint(act),
                       'brain_steps': brain['inference']['num_inference_steps'],
                       'act_steps': act['inference']['num_inference_steps'],
@@ -138,6 +140,12 @@ class Dashboard:
         with self.cache_lock:
             self.cache_until = 0
         return {'status': 'human_demo_updated', 'path': str(path)}
+
+    def set_seed(self, seed: int) -> dict:
+        metadata = set_policy_seed(seed, self.state_file)
+        with self.cache_lock:
+            self.cache_until = 0
+        return {'status': 'policy_seed_updated', 'seed': metadata['policy_seed']}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -191,7 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json_response({'error': '读取服务状态失败，请稍后刷新'}, 503)
 
     def do_POST(self):
-        if urlparse(self.path).path != '/api/demo':
+        route = urlparse(self.path).path
+        if route not in {'/api/demo', '/api/seed'}:
             return self.json_response({'error': '接口不存在'}, 404)
         origin = self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
@@ -203,6 +212,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 16384:
                 raise ValueError('请求内容为空或过长')
             data = json.loads(self.rfile.read(length))
+            if route == '/api/seed':
+                if not isinstance(data, dict) or 'seed' not in data:
+                    raise ValueError('Seed is required')
+                return self.json_response(self.dashboard.set_seed(data['seed']))
             if not isinstance(data, dict) or not isinstance(data.get('path'), str) or not data['path'].strip():
                 raise ValueError('请输入 demo 视频路径')
             self.json_response(self.dashboard.select(data['path'].strip()))

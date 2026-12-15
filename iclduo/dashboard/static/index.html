@@ -46,6 +46,12 @@
           <div class="selection-heading"><div><h2>选择示范视频</h2><p>切换立即生效，并自动保存启动配置。</p></div><span id="selectionBadge" class="tag">当前示范</span></div>
           <form id="switchForm"><label class="sr-only" for="demoPathInput">示范视频完整路径</label><div class="path-controls"><input id="demoPathInput" class="mono" placeholder="/ssd/firefly/ICLDuo/work_dirs/phase2_demo/1.mp4" spellcheck="false" autocomplete="off"><button id="previewButton" class="button button-secondary" type="button">预览</button><button id="switchButton" class="button button-primary" type="submit" disabled>切换 Demo</button></div></form>
           <div class="current-path"><span>正在使用</span><code id="currentDemoPath">正在获取当前 demo…</code></div>
+          <form id="seedForm" class="seed-controls">
+            <label for="seedInput">Policy Seed</label>
+            <input id="seedInput" class="mono" type="number" min="0" max="4294967295" step="1" required aria-describedby="seedHint">
+            <button id="seedButton" class="button button-secondary" type="submit" disabled>应用并重置</button>
+            <span id="seedHint" class="summary-detail">同时设置大小脑，下一次推理生效。当前：<span id="currentSeed">—</span></span>
+          </form>
         </div>
 
         <div class="players">

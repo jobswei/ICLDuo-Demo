@@ -97,6 +97,8 @@ Open `http://SERVER_IP:8080`. Choose a server-side video directory, preview a de
 
 The dashboard follows `work_dirs/debug/iclduo_current_server.json`, so it also follows later switches between sort, cube, and draw servers. Video browsing and playback are restricted to `work_dirs`; use `--media-root PATH` and `--state-file PATH` to select another deployment. The existing policy WebSocket remains on port 8000.
 
+Use **Policy Seed → 应用并重置** to set both brain and action sampling seeds to an integer from 0 to 4294967295. This resets the current episode, clears its cached generated video, and saves the seed in the launch script. The next inference request generates a new video. You can also start the policy with `--seed 0`, or send `{"kind": "set_seed", "payload": {"seed": 0}}` over the policy WebSocket (the direct WebSocket command updates the running policy only). Matching seeds reproduce the sampled noise for matching inputs; full output reproducibility also depends on the model execution and hardware.
+
 Run the included client against a running server:
 
 ```bash

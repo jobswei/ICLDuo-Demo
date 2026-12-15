@@ -132,7 +132,7 @@ class NoiseInitializer(ConditioningUnit):
 
     def __init__(self):
         super().__init__(input_params=('height', 'width', 'num_frames', 'num_views',
-                                       'batch_size_per_device'),
+                                       'batch_size_per_device', 'seed', 'rand_device'),
                          output_params=('noise', ))
 
     def process(self,
@@ -141,7 +141,9 @@ class NoiseInitializer(ConditioningUnit):
                 width: int,
                 num_frames: int,
                 num_views: int = 1,
-                batch_size_per_device: int | None = None) -> dict:
+                batch_size_per_device: int | None = None,
+                seed: int | None = None,
+                rand_device: str | None = 'cpu') -> dict:
         if batch_size_per_device is None:
             batch_size_per_device = 1
         latent_frames = (num_frames - 1) // 4 + 1
@@ -156,7 +158,8 @@ class NoiseInitializer(ConditioningUnit):
         noise_shape = pipe.merge_multi_view_latents(dummy_latents,
                                                     batch_size_per_device,
                                                     num_views).shape
-        noise = pipe.generate_noise(noise_shape)
+        noise = pipe.generate_noise(noise_shape, seed=seed,
+                                    rand_device=rand_device or 'cpu')
         return {'latents': noise}
 
 

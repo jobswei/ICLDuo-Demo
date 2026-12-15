@@ -97,6 +97,20 @@ class WebsocketPolicyServer:
                     await websocket.send(packer.pack(result))
                     continue
 
+                if kind == "set_seed":
+                    try:
+                        if not isinstance(payload, dict) or "seed" not in payload:
+                            raise ValueError("set_seed requires payload.seed")
+                        async with self._policy_lock:
+                            metadata = await asyncio.to_thread(
+                                self._policy.set_seed, payload["seed"],
+                            )
+                        result = {"status": "policy_seed_updated", "metadata": metadata}
+                    except Exception as error:
+                        result = {"status": "error", "error": str(error)}
+                    await websocket.send(packer.pack(result))
+                    continue
+
                 infer_time = time.monotonic()
                 async with self._policy_lock:
                     action = await asyncio.to_thread(self._policy.infer, payload)
