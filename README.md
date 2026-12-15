@@ -77,6 +77,26 @@ The server saves the generated video once per episode to `outputs/episode-XXXX/r
 
 Reset between episodes by sending `{"kind": "reset"}` over the WebSocket. To select another server-side human video without reloading weights, send `{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}`. The reply confirms the operation. A `{"kind": "shutdown"}` message stops the server.
 
+For the local deployment tracked in `work_dirs/debug/iclduo_current_server.json`, switch the demo and save it to the active launch script with one command:
+
+```bash
+bash scripts/set_demo.sh "/absolute/path/demo.mp4"
+```
+
+This works for the active sort, cube, or draw server. Set `ICLDUO_PYTHON` if the Python environment is installed elsewhere.
+
+## Demo control dashboard
+
+Start the local web dashboard alongside the policy server:
+
+```bash
+bash scripts/serve_dashboard.sh --port 8080
+```
+
+Open `http://SERVER_IP:8080`. Choose a server-side video directory, preview a demo, and click **切换 Demo** to update the running policy and its launch configuration. The page shows the human demo and the current episode's generated robot video side by side, refreshes automatically, and retains a history of previous generations. After switching demos, the current output waits for the client's first inference request; selecting a demo does not itself run inference.
+
+The dashboard follows `work_dirs/debug/iclduo_current_server.json`, so it also follows later switches between sort, cube, and draw servers. Video browsing and playback are restricted to `work_dirs`; use `--media-root PATH` and `--state-file PATH` to select another deployment. The existing policy WebSocket remains on port 8000.
+
 Run the included client against a running server:
 
 ```bash
