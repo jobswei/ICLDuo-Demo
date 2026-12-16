@@ -1,118 +1,163 @@
 # ICLDuo
 
-Standalone inference for the YAM dual-system policy. The brain converts a human demonstration and the first head-camera image into an 81-frame robot demonstration. The action model caches that demonstration and predicts joint action chunks from the current head and wrist images.
+[English](README.md) | [简体中文](README_zh-CN.md)
 
-Both stages use the final 10,000-step YAM sort ICL checkpoints in [JobsWei/xuduo](https://huggingface.co/JobsWei/xuduo). Training used all 55 paired episodes; the bundled example is a training sample. The inference code and OpenPI transport are extracted from the existing VAM implementations. VAM itself, training code, datasets, DeepSpeed, and third-party source trees are not required.
+ICLDuo runs a brain model that turns a human demonstration into a robot demonstration, and an action model that predicts joint targets from the current camera images. This repository provides Galaxea sort, cube, and draw configurations, an OpenPI policy server, and a web dashboard.
 
-## Install
+## 1. Install
 
-Use Python 3.11 and a CUDA GPU supporting BF16. The package was checked on an A100 80 GB. The brain can use a second GPU with `--brain-device cuda:1`.
+Use Linux, Python 3.11, and a CUDA GPU supporting BF16. The deployment has been checked on A100 80 GB GPUs. The launcher uses GPU 0 for actions and GPU 1 for the brain by default.
 
 ```bash
+git clone https://github.com/jobswei/ICLDuo.git
+cd ICLDuo
 conda create -n iclduo python=3.11 -y
 conda activate iclduo
-cd ICLDuo
 pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
 pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip install modelscope==1.40.2 -i https://pypi.tuna.tsinghua.edu.cn/simple
+sudo apt-get update
+sudo apt-get install -y tmux
 ```
 
-FlashAttention is optional; the model retains its PyTorch attention fallback.
+The download commands below use ModelScope 1.40.2. FlashAttention is optional; PyTorch attention is available as a fallback. Run the following commands from the repository root with the `iclduo` environment activated.
 
-## Weights
+## 2. Download weights
+
+Trained checkpoints are in the **dataset** repository [JobsWei/hw_proj on ModelScope](https://modelscope.cn/datasets/JobsWei/hw_proj). Base components also come from ModelScope. Run the following CLI commands directly; no Python download wrapper is required.
+
+Log in with an account that has access to this dataset:
 
 ```bash
-python scripts/download_models.py
+export MODELSCOPE_API_TOKEN="your_modelscope_token"
+modelscope login --token "$MODELSCOPE_API_TOKEN"
 ```
 
-This downloads only the two final checkpoints, their configurations and statistics, and the Wan2.2-5B / DINOv2 components required by the existing loader. The two trained weights total approximately 22.3 GB; the complete assets occupy approximately 57 GB. Downloads are resumable and the trained checkpoint hashes are verified. `HF_TOKEN` or the Hugging Face login cache supplies credentials when needed.
-
-An optional mirror can be selected explicitly:
+### 2.1 Shared base components (download once)
 
 ```bash
-python scripts/download_models.py --endpoint https://hf-mirror.com
+modelscope download Wan-AI/Wan2.2-TI2V-5B --repo-type model \
+  --local-dir work_dirs/Checkpoints/Wan2.2-TI2V-5B \
+  --include 'diffusion_pytorch_model*.safetensors' 'Wan2.2_VAE.pth' \
+  'models_t5_umt5-xxl-enc-bf16.pth' 'google/umt5-xxl/*'
+
+modelscope download facebook/dinov2-with-registers-base --repo-type model \
+  --local-dir work_dirs/Checkpoints/dinov2-with-registers-base \
+  --include '*.json' '*.safetensors'
 ```
 
-On the original machine, assets can be reused without downloading:
+### 2.2 Download checkpoints for your task
+
+Run the two commands for your chosen task. Each brain/action pair totals approximately 22.3 GB; policy recordings and the full dataset snapshot are unnecessary. The sort profile uses checkpoint-10000 from both 1215 posgen fine-tuning runs; cube and draw retain their previously deployed checkpoints.
+
+**sort**
 
 ```bash
-python scripts/download_models.py --local-root /path/to/VAM
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_sort_1215_posgen_ft30k_10k/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_sort1215_posgen_ft19k_10k_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
 ```
 
-`checkpoints/` contains real files or hard links, so copying it transfers the assets without depending on paths outside this repository. It is excluded from Git and from the small source archive.
-
-## Start the OpenPI server
+**cube**
 
 ```bash
-bash scripts/serve_policy.sh \
-  --human-demo examples/human_demo.mp4 \
-  --device cuda:0 \
-  --host 0.0.0.0 --port 8000
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_aligh_cube_1111_rod_only_corrected_10k/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_pt10k_aligh_cube_1111_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
 ```
 
-Use your own server-side demonstration video in place of the example. The server sends metadata immediately after connecting. Camera names default to `head`, `hand_left`, `hand_right`; use `--camera-keys HEAD LEFT RIGHT` to match a client while retaining that view order. `/healthz` returns HTTP 200 after the model is ready.
+**draw**
 
-## OpenPI request and response
+```bash
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_draw_1106_1108_1109/checkpoint-20000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
 
-The standard `openpi_client.websocket_client_policy.WebsocketClientPolicy` is supported. Send an unwrapped observation dictionary using NumPy-aware MessagePack:
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_pt10k_draw1106_1108filter_1109_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+```
+
+### 2.3 Verification and directories
+
+Download the checksum list and verify files already downloaded:
+
+```bash
+modelscope download JobsWei/hw_proj SHA256SUMS \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+(cd work_dirs/Checkpoints/hw_proj && sha256sum --check --ignore-missing SHA256SUMS)
+```
+
+All models are stored under `work_dirs/Checkpoints/`; `hw_proj/train/` retains the dataset paths. The commands above show the exact checkpoint paths. Inference configurations and normalization statistics are included in `configs/{sort,cube,draw}/`. These commands target ModelScope 1.40.2 from the installation section: `--repo-type dataset` selects the trained-weight repository, while `--repo-type model` selects base models.
+
+## 3. Start the server and dashboard
+
+Put a server-side human demonstration under `work_dirs/`, then run one command:
+
+```bash
+mkdir -p work_dirs/demos
+cp /path/to/your/demo.mp4 work_dirs/demos/demo.mp4
+bash scripts/start_server.sh --task sort --human-demo work_dirs/demos/demo.mp4
+```
+
+Use `--task cube` or `--task draw` with the corresponding demonstration and downloaded weights. The launcher starts both services in separate tmux sessions, waits for readiness, and prints their URLs, session name, and log directory.
+
+- Policy WebSocket: `ws://SERVER_IP:8000`; health check: `http://SERVER_IP:8000/healthz`.
+- Dashboard: `http://SERVER_IP:8080`.
+- Generated videos: `work_dirs/policy/iclduo_TASK/episode-XXXX/robot_video.mp4`.
+- Launch scripts, configuration snapshots, and logs: `work_dirs/debug/iclduo_TASK_TIMESTAMP/`.
+
+The browser can preview and switch demos, change Policy Seed, and display current and historical robot demonstrations. A demo or seed change resets the episode; the next client inference request generates the new video. Both models use seed 0 by default. The dashboard saves demo and seed changes into the generated launch script.
+
+Customize devices, seed, and ports:
+
+```bash
+bash scripts/start_server.sh --task draw \
+  --human-demo work_dirs/demos/demo.mp4 \
+  --device cuda:0 --brain-device cuda:1 --seed 66 \
+  --port 8000 --dashboard-port 8080
+```
+
+For one GPU, set both device arguments to `cuda:0` and ensure sufficient free memory. Model loading times out after 600 seconds by default; use `--timeout SECONDS` to adjust it. A matching dashboard can be reused; an occupied policy port or an unrelated/older dashboard is reported without stopping it. Stop the old service or choose different ports.
+
+Use `--dry-run` to inspect the selected checkpoint paths and settings without starting services. `ICLDUO_PYTHON=/path/to/python bash scripts/start_server.sh ...` selects another interpreter. Use `--brain-config PATH --act-config PATH` for custom model pairs, `--output-dir PATH` for outputs, and `--media-root PATH` if both the demo and output are outside `work_dirs/`.
+
+Switch a demo from the command line:
+
+```bash
+bash scripts/set_demo.sh "/absolute/path/inside/work_dirs/demo.mp4"
+```
+
+The active deployment is recorded in `work_dirs/debug/iclduo_current_server.json`. Restart with its generated `launch.sh` to retain demo and seed changes. Show all launcher options with `bash scripts/start_server.sh --help`.
+
+## 4. Client protocol
+
+The policy uses NumPy-aware MessagePack over the standard OpenPI WebSocket protocol, without RTC. It sends metadata immediately after connection. The launcher defaults to cameras `cam_high`, `cam_left_wrist`, and `cam_right_wrist`, in head/left/right order; customize them with `--camera-keys HEAD LEFT RIGHT`.
 
 ```python
 observation = {
     "images": {
-        "head": head_rgb,
-        "hand_left": left_wrist_rgb,
-        "hand_right": right_wrist_rgb,
+        "cam_high": head_rgb,
+        "cam_left_wrist": left_wrist_rgb,
+        "cam_right_wrist": right_wrist_rgb,
     },
     "state": qpos,
     "prompt": "",
 }
-result = client.infer(observation)
-actions = result["actions"]
+actions = client.infer(observation)["actions"]
 ```
 
-Images are HWC `uint8` RGB. `state` is a finite `float32[14]` vector. The response contains absolute joint targets as `float32[16, 14]`, with layout `[left joints (6), left gripper, right joints (6), right gripper]`. Joints are in radians; native gripper commands use 0 for closed and 1 for open. Training actions are at 30 Hz. This server uses the standard OpenPI protocol without RTC conditioning.
+Images are HWC `uint8` RGB; `state` is a finite `float32[14]` vector. Galaxea profiles return absolute joint targets as `float32[36, 14]`: left joints (6), left gripper, right joints (6), right gripper. Values use the training dataset's joint and gripper conventions. The first request generates an 81-frame robot demonstration; later chunks reuse it. Video playback defaults to 15 FPS.
 
-The first request generates the robot demonstration. Later requests reuse it.
+Control messages:
 
-The server saves the generated video once per episode to `outputs/episode-XXXX/robot_video.mp4`, with the source demonstration and video settings in `metadata.json`. Use `--output-dir PATH` to change the destination and `--video-fps FPS` to change the default 15 FPS playback rate. Episode directories continue numbering across restarts.
-
-Reset between episodes by sending `{"kind": "reset"}` over the WebSocket. To select another server-side human video without reloading weights, send `{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}`. The reply confirms the operation. A `{"kind": "shutdown"}` message stops the server.
-
-For the local deployment tracked in `work_dirs/debug/iclduo_current_server.json`, switch the demo and save it to the active launch script with one command:
-
-```bash
-bash scripts/set_demo.sh "/absolute/path/demo.mp4"
+```json
+{"kind": "reset"}
+{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}
+{"kind": "set_seed", "payload": {"seed": 66}}
+{"kind": "shutdown"}
 ```
 
-This works for the active sort, cube, or draw server. Set `ICLDUO_PYTHON` if the Python environment is installed elsewhere.
-
-## Demo control dashboard
-
-Start the local web dashboard alongside the policy server:
-
-```bash
-bash scripts/serve_dashboard.sh --port 8080
-```
-
-Open `http://SERVER_IP:8080`. Choose a server-side video directory, preview a demo, and click **切换 Demo** to update the running policy and its launch configuration. The page shows the human demo and the current episode's generated robot video side by side, refreshes automatically, and retains a history of previous generations. After switching demos, the current output waits for the client's first inference request; selecting a demo does not itself run inference.
-
-The dashboard follows `work_dirs/debug/iclduo_current_server.json`, so it also follows later switches between sort, cube, and draw servers. Video browsing and playback are restricted to `work_dirs`; use `--media-root PATH` and `--state-file PATH` to select another deployment. The existing policy WebSocket remains on port 8000.
-
-Use **Policy Seed → 应用并重置** to set both brain and action sampling seeds to an integer from 0 to 4294967295. This resets the current episode, clears its cached generated video, and saves the seed in the launch script. The next inference request generates a new video. You can also start the policy with `--seed 0`, or send `{"kind": "set_seed", "payload": {"seed": 0}}` over the policy WebSocket (the direct WebSocket command updates the running policy only). Matching seeds reproduce the sampled noise for matching inputs; full output reproducibility also depends on the model execution and hardware.
-
-Run the included client against a running server:
-
-```bash
-python scripts/smoke_client.py --host 127.0.0.1 --port 8000
-```
-
-The example files allow this check without the training dataset. The resulting action array is saved to `outputs/actions.npy`.
-
-## Files
-
-- `iclduo/pipelines/iclduo.py`: dual-system inference and episode cache.
-- `iclduo/models/`: the required neural network computations.
-- `iclduo/policy/`: OpenPI adapter, MessagePack codec, and WebSocket transport.
-- `configs/brain.yaml`, `configs/act.yaml`: independent inference settings and relative asset paths.
-- `scripts/download_models.py`, `scripts/serve_policy.sh`, `scripts/smoke_client.py`: asset preparation, serving, and a client check.
-
-The source archive omits checkpoints and generated outputs. On another machine, extract it, install the package, run the download command, and start the server. Alternatively, copy this whole directory including `checkpoints/` to reuse the locally prepared assets.
+Direct WebSocket control changes only the running policy. The dashboard and `scripts/set_demo.sh` also persist changes. Matching seeds reproduce sampled noise for matching inputs; full output reproducibility also depends on model execution and hardware.

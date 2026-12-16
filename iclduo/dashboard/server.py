@@ -173,6 +173,10 @@ class Handler(BaseHTTPRequestHandler):
         route = urlparse(self.path)
         query = parse_qs(route.query)
         try:
+            if route.path == '/api/identity':
+                return self.json_response({'service': 'iclduo-dashboard',
+                                           'state_file': str(self.dashboard.state_file.resolve()),
+                                           'media_root': str(self.dashboard.media_root)})
             if route.path == '/api/status':
                 return self.json_response(self.dashboard.status())
             if route.path == '/api/demos':

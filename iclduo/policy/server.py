@@ -135,8 +135,8 @@ class OpenPiPolicyService:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='ICLDuo OpenPI server')
-    parser.add_argument('--brain-config', type=Path, default=Path('configs/brain.yaml'))
-    parser.add_argument('--act-config', type=Path, default=Path('configs/act.yaml'))
+    parser.add_argument('--brain-config', type=Path, default=Path('configs/sort/brain.yaml'))
+    parser.add_argument('--act-config', type=Path, default=Path('configs/sort/act.yaml'))
     parser.add_argument('--human-demo', type=Path)
     parser.add_argument('--seed', type=int, help='Override both brain and action seeds')
     parser.add_argument('--output-dir', type=Path, default=Path('outputs'))

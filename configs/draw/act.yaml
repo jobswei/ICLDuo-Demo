@@ -2,12 +2,12 @@ seed: 0
 model:
   type: ICLDuo
   pretrained_paths:
-  - checkpoints/Wan2.2-TI2V-5B/diffusion_pytorch_model*.safetensors
-  - checkpoints/Wan2.2-TI2V-5B/models_t5_umt5-xxl-enc-bf16.pth
-  - checkpoints/Wan2.2-TI2V-5B/Wan2.2_VAE.pth
-  tokenizer_path: checkpoints/Wan2.2-TI2V-5B/google/umt5-xxl
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/diffusion_pytorch_model*.safetensors
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/models_t5_umt5-xxl-enc-bf16.pth
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/Wan2.2_VAE.pth
+  tokenizer_path: work_dirs/Checkpoints/Wan2.2-TI2V-5B/google/umt5-xxl
   view_packing_mode: tshape_before_vae
-  pretrained_state_dict: checkpoints/act/model.safetensors
+  pretrained_state_dict: work_dirs/Checkpoints/hw_proj/train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_pt10k_draw1106_1108filter_1109_80f/checkpoint-10000/model.safetensors
   action_dim: 16
   action_horizon: 36
   action_mask: '33333353333335'
@@ -28,7 +28,7 @@ model:
   - 13
   norm_method: quantiles
   norm_symmetric_dims: 3
-  norm_stats_or_path: checkpoints/act/norm_stats.json
+  norm_stats_or_path: configs/draw/norm_stats.json
   action_hidden_size: 1536
   action_output_dim: 1024
   action_num_layers: 16
@@ -58,9 +58,9 @@ model:
   - '33333353333335'
   - '3333333533333335'
   stage: act
-  dino_checkpoint_path: checkpoints/dinov2-with-registers-base
+  dino_checkpoint_path: work_dirs/Checkpoints/dinov2-with-registers-base
   offload_models: false
-  scheduler_template: wan_4dit
+  scheduler_template: wan
 inference:
   cfg_scale: 1.0
   negative_prompt: null
@@ -68,9 +68,9 @@ inference:
   width: 320
   num_frames: 9
   num_inference_steps: 5
-  sigma_shift: 1.0
-  action_execution_horizon: 16
+  sigma_shift: 5.0
+  action_execution_horizon: 36
   demo_frame_stride: 1
   demo_max_frames: 80
   seed: 0
-  sigma_min: 0.1
+  sigma_min: null

@@ -1,0 +1,163 @@
+# ICLDuo
+
+[English](README.md) | [简体中文](README_zh-CN.md)
+
+ICLDuo 的大脑将人类示范转换为机器人示范，小脑根据当前相机图像生成关节动作。本仓库提供 Galaxea 的 sort、cube、draw 配置、OpenPI policy 服务和网页控制台。
+
+## 1. Install（安装）
+
+使用 Linux、Python 3.11 和支持 BF16 的 CUDA GPU，已在 A100 80 GB 上验证。启动脚本默认将小脑放在 GPU 0，大脑放在 GPU 1。
+
+```bash
+git clone https://github.com/jobswei/ICLDuo.git
+cd ICLDuo
+conda create -n iclduo python=3.11 -y
+conda activate iclduo
+pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
+pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip install modelscope==1.40.2 -i https://pypi.tuna.tsinghua.edu.cn/simple
+sudo apt-get update
+sudo apt-get install -y tmux
+```
+
+下文下载命令使用 ModelScope 1.40.2。FlashAttention 为可选组件，未安装时使用 PyTorch attention。后续命令均在仓库根目录、激活 `iclduo` 环境后执行。
+
+## 2. 权重下载
+
+训练权重保存在 ModelScope 的**数据集仓库** [JobsWei/hw_proj](https://modelscope.cn/datasets/JobsWei/hw_proj)，基础组件也从 ModelScope 下载。以下命令均可直接复制执行，不需要 Python 下载脚本。
+
+先使用拥有该数据集访问权限的账号登录：
+
+```bash
+export MODELSCOPE_API_TOKEN="your_modelscope_token"
+modelscope login --token "$MODELSCOPE_API_TOKEN"
+```
+
+### 2.1 共用基础组件（只下载一次）
+
+```bash
+modelscope download Wan-AI/Wan2.2-TI2V-5B --repo-type model \
+  --local-dir work_dirs/Checkpoints/Wan2.2-TI2V-5B \
+  --include 'diffusion_pytorch_model*.safetensors' 'Wan2.2_VAE.pth' \
+  'models_t5_umt5-xxl-enc-bf16.pth' 'google/umt5-xxl/*'
+
+modelscope download facebook/dinov2-with-registers-base --repo-type model \
+  --local-dir work_dirs/Checkpoints/dinov2-with-registers-base \
+  --include '*.json' '*.safetensors'
+```
+
+### 2.2 按任务下载 checkpoint
+
+只需执行目标任务的两条命令。每个任务的大小脑权重合计约 22.3 GB，无需下载 policy 录像或整个数据集。默认 sort 配置使用两个 1215 posgen 微调实验的 checkpoint-10000，cube 和 draw 沿用之前部署的权重。
+
+**sort**
+
+```bash
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_sort_1215_posgen_ft30k_10k/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_sort1215_posgen_ft19k_10k_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+```
+
+**cube**
+
+```bash
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_aligh_cube_1111_rod_only_corrected_10k/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_pt10k_aligh_cube_1111_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+```
+
+**draw**
+
+```bash
+modelscope download JobsWei/hw_proj train/human2robot_posttrain_wan5b_projector_dino_galaxea_draw_1106_1108_1109/checkpoint-20000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+
+modelscope download JobsWei/hw_proj train/wan2_2_4dit_galaxea_r1_lite_icl_robot_demo_pt10k_draw1106_1108filter_1109_80f/checkpoint-10000/model.safetensors \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+```
+
+### 2.3 校验与目录
+
+下载校验文件，只校验已经下载的文件：
+
+```bash
+modelscope download JobsWei/hw_proj SHA256SUMS \
+  --repo-type dataset --local-dir work_dirs/Checkpoints/hw_proj
+(cd work_dirs/Checkpoints/hw_proj && sha256sum --check --ignore-missing SHA256SUMS)
+```
+
+所有模型存入 `work_dirs/Checkpoints/`，其中 `hw_proj/train/` 保留数据集原始路径。每个权重对应的准确路径可直接在上面的命令中查看。推理配置和归一化统计已放入 `configs/{sort,cube,draw}/`。这些命令适用于安装步骤中的 ModelScope 1.40.2；`--repo-type dataset` 用于训练权重仓库，`--repo-type model` 用于基础模型。
+
+## 3. 启动 Server 和网页
+
+将服务器上的人类示范视频放到 `work_dirs/` 下，然后一条命令启动：
+
+```bash
+mkdir -p work_dirs/demos
+cp /path/to/your/demo.mp4 work_dirs/demos/demo.mp4
+bash scripts/start_server.sh --task sort --human-demo work_dirs/demos/demo.mp4
+```
+
+切换任务时使用 `--task cube` 或 `--task draw`，并提供对应的示范视频和已下载的权重。脚本会分别在 tmux 中启动 policy 和网页，等待模型就绪后输出访问地址、会话名及日志目录。
+
+- Policy WebSocket：`ws://SERVER_IP:8000`；健康检查：`http://SERVER_IP:8000/healthz`。
+- 网页：`http://SERVER_IP:8080`。
+- 大脑生成视频：`work_dirs/policy/iclduo_TASK/episode-XXXX/robot_video.mp4`。
+- 启动脚本、配置快照和日志：`work_dirs/debug/iclduo_TASK_TIMESTAMP/`。
+
+网页支持示范预览与切换、Policy Seed 修改，以及当前和历史大脑生成视频的展示。切换示范或 seed 会重置当前 episode，下一次客户端推理请求才会生成新视频。大小脑默认都使用 seed 0。网页会将示范路径和 seed 的修改保存到生成的启动脚本。
+
+指定设备、seed 和端口：
+
+```bash
+bash scripts/start_server.sh --task draw \
+  --human-demo work_dirs/demos/demo.mp4 \
+  --device cuda:0 --brain-device cuda:1 --seed 66 \
+  --port 8000 --dashboard-port 8080
+```
+
+单卡使用时将两个 device 都设为 `cuda:0`，并保证显存充足。默认等待模型加载 600 秒，可通过 `--timeout 秒数` 调整。脚本可以复用配置匹配的网页；如果 policy 端口已占用，或网页端口由其他服务、旧版网页占用，会提示停止旧服务或更换端口，不会自动结束已有进程。
+
+使用 `--dry-run` 可以只检查所选权重路径和启动参数，不启动服务。通过 `ICLDUO_PYTHON=/path/to/python bash scripts/start_server.sh ...` 指定 Python。自定义模型对可使用 `--brain-config PATH --act-config PATH`，输出目录用 `--output-dir PATH` 指定；示范和输出都在 `work_dirs/` 以外时，使用 `--media-root PATH` 设置它们共同所在的目录。
+
+命令行切换 Demo：
+
+```bash
+bash scripts/set_demo.sh "/absolute/path/inside/work_dirs/demo.mp4"
+```
+
+当前服务记录在 `work_dirs/debug/iclduo_current_server.json`。重启时执行其中记录的 `launch.sh`，即可保留已修改的示范路径和 seed。全部参数见 `bash scripts/start_server.sh --help`。
+
+## 4. 客户端协议
+
+Policy 使用标准 OpenPI WebSocket 协议和支持 NumPy 的 MessagePack，不启用 RTC，连接后立即返回 metadata。启动脚本默认的三个相机名称为 `cam_high`、`cam_left_wrist`、`cam_right_wrist`，顺序为头部、左腕、右腕，可通过 `--camera-keys HEAD LEFT RIGHT` 修改。
+
+```python
+observation = {
+    "images": {
+        "cam_high": head_rgb,
+        "cam_left_wrist": left_wrist_rgb,
+        "cam_right_wrist": right_wrist_rgb,
+    },
+    "state": qpos,
+    "prompt": "",
+}
+actions = client.infer(observation)["actions"]
+```
+
+图像为 HWC 排列的 `uint8` RGB；`state` 是长度 14 的有限 `float32` 向量。Galaxea 配置返回 `float32[36, 14]` 的绝对关节目标，通道顺序为左臂关节（6）、左夹爪、右臂关节（6）、右夹爪，数值沿用训练数据的关节和夹爪定义。第一次请求生成 81 帧的机器人示范，后续 action chunk 复用该示范。视频默认以 15 FPS 播放。
+
+控制消息：
+
+```json
+{"kind": "reset"}
+{"kind": "set_human_demo", "payload": {"human_demo": "/absolute/path/demo.mp4"}}
+{"kind": "set_seed", "payload": {"seed": 66}}
+{"kind": "shutdown"}
+```
+
+直接通过 WebSocket 修改只对运行中的 policy 生效；网页和 `scripts/set_demo.sh` 还会保存配置。相同输入与 seed 会产生相同的采样噪声，完整输出的可复现性还取决于模型执行方式和硬件。

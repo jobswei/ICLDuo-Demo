@@ -1,0 +1,26 @@
+seed: 42
+model:
+  type: ICLDuo
+  pretrained_paths:
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/diffusion_pytorch_model*.safetensors
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/models_t5_umt5-xxl-enc-bf16.pth
+  - work_dirs/Checkpoints/Wan2.2-TI2V-5B/Wan2.2_VAE.pth
+  tokenizer_path: work_dirs/Checkpoints/Wan2.2-TI2V-5B/google/umt5-xxl
+  view_packing_mode: batch
+  transfer_dino_enabled: true
+  transfer_fusion_mode: projector
+  stage: brain
+  pretrained_state_dict: work_dirs/Checkpoints/hw_proj/train/human2robot_posttrain_wan5b_projector_dino_galaxea_sort_1215_posgen_ft30k_10k/checkpoint-10000/model.safetensors
+  dino_checkpoint_path: work_dirs/Checkpoints/dinov2-with-registers-base
+  offload_models: false
+  dino_max_frames: 40
+  dino_frame_batch_size: null
+inference:
+  cfg_scale: 1.0
+  negative_prompt: null
+  height: 256
+  width: 320
+  num_frames: 81
+  num_inference_steps: 50
+  sigma_shift: 5.0
+  seed: 42

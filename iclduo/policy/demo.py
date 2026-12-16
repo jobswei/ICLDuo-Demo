@@ -125,3 +125,26 @@ def set_policy_seed(seed: int, state_file: Path) -> dict:
         except OSError as error:
             raise RuntimeError(f'Policy seed updated but persistence failed: {error}') from error
     return metadata
+
+
+def main() -> int:
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description='Switch the active policy demonstration')
+    parser.add_argument('video', type=Path)
+    parser.add_argument('--state-file', type=Path,
+                        default=Path(__file__).resolve().parents[2] /
+                        'work_dirs/debug/iclduo_current_server.json')
+    args = parser.parse_args()
+    try:
+        metadata = switch_demo(args.video, args.state_file)
+    except Exception as error:
+        print(f'切换失败：{error}', file=sys.stderr)
+        return 1
+    print(f'Demo 已切换：{metadata["human_demo"]}\n启动配置已保存。')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
