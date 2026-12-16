@@ -16,8 +16,6 @@ conda activate iclduo
 pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
 pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
 pip install modelscope==1.40.2 -i https://pypi.tuna.tsinghua.edu.cn/simple
-sudo apt-get update
-sudo apt-get install -y tmux
 ```
 
 The download commands below use ModelScope 1.40.2. FlashAttention is optional; PyTorch attention is available as a fallback. Run the following commands from the repository root with the `iclduo` environment activated.
@@ -100,10 +98,10 @@ Start the policy and dashboard from the repository root:
 python start_server.py --task sort
 ```
 
-Use `--task cube` or `--task draw` with the corresponding downloaded weights. The launcher starts both services in separate tmux sessions, waits for readiness, and prints their URLs, session name, and log directory. Then open the dashboard, select an existing server-side video or enter its full path, and click **Use this demonstration** before sending client inference requests. No initial video is required at startup.
+Use `--task cube` or `--task draw` with the corresponding downloaded weights. The launcher runs both services in the current terminal, displays and saves their logs, and prints their URLs when ready. Keep the terminal open; press Ctrl+C to stop the services started by this command. Then open the dashboard, select an existing server-side video or enter its full path, and click **Use this demonstration** before sending client inference requests. No initial video is required at startup.
 
-- Policy WebSocket: `ws://SERVER_IP:8000`; health check: `http://SERVER_IP:8000/healthz`.
-- Dashboard: `http://SERVER_IP:8080`.
+- Policy WebSocket: `ws://127.0.0.1:8000`; health check: `http://127.0.0.1:8000/healthz`.
+- Dashboard: `http://127.0.0.1:8080`.
 - Generated videos: `work_dirs/policy/iclduo_TASK/episode-XXXX/robot_video.mp4`.
 - Launch scripts, configuration snapshots, and logs: `work_dirs/debug/iclduo_TASK_TIMESTAMP/`.
 
@@ -127,7 +125,7 @@ Switch a demo from the command line:
 python -m iclduo.serving.demo "/absolute/path/inside/work_dirs/demo.mp4"
 ```
 
-The active deployment is recorded in `work_dirs/debug/iclduo_current_server.json`. Restart with its generated `launch.sh` to retain demo and seed changes. Show all launcher options with `python start_server.py --help`.
+The active deployment is recorded in `work_dirs/debug/iclduo_current_server.json`. Run its generated `launch.sh` in the foreground to retain demo and seed changes when restarting. Show all launcher options with `python start_server.py --help`.
 
 ## 4. Client protocol
 
@@ -191,7 +189,7 @@ From the repository root, start it directly:
 python client/start_client.py
 ```
 
-The entry point selects `client/.venv` automatically and loads ROS Humble. Open **http://127.0.0.1:8081/** for the EVA console. The default workstation profile manages an SSH forward from `127.0.0.1:9000` to the existing `a100-firefly:8000` service. Task and endpoint arguments are optional overrides; use `--task cube` or `--task draw` for the other presets, or `--host 127.0.0.1 --port 8000` to connect directly to a local policy service. Select a human demonstration in the server dashboard before requesting inference from the client.
+The entry point selects `client/.venv` automatically and loads ROS Humble. Open **http://127.0.0.1:8081/** for the EVA console. The default client connects directly to the local policy at `127.0.0.1:8000`, matching `python start_server.py`. Task and endpoint arguments are optional overrides; use `--task cube` or `--task draw` for the other presets. The optional `--config client/configs/a100.py` profile connects to `a100-firefly:8000` through a managed local SSH forward on port `9000`. Select a human demonstration in the server dashboard before requesting inference from the client.
 
 The client retains the existing R1 Lite camera/joint mappings and synchronous 36-step action execution at 15 Hz. Its DDS profile comes from `FASTRTPS_DEFAULT_PROFILES_FILE`, `--dds-profile PATH`, or `~/.ros/fastdds_r1lite_super_client.xml`. Device settings, recordings and evaluation outputs are stored under `work_dirs/client/`. Use `--dry-run` to validate settings without connecting to the server or hardware. See the [client guide](client/README.md) for ROS prerequisites, workstation settings and tests.
 

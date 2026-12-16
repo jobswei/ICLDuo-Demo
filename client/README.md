@@ -14,9 +14,9 @@ uv sync --project client --python 3.10
 python client/start_client.py
 ```
 
-入口自动使用 `client/.venv`；也可以显式运行 `client/.venv/bin/python client/start_client.py`。默认沿用当前工作站的 `a100-firefly` 服务连接：启动器自动建立或复用 `127.0.0.1:9000 → a100-firefly:8000` 的 SSH 转发，不需要手动填 IP 或另开转发终端。复用的转发会保留，入口退出时只关闭自己创建的转发。控制台为 **http://127.0.0.1:8081/**；服务端示范选择网页仍使用 `8080`。
+入口自动使用 `client/.venv`；也可以显式运行 `client/.venv/bin/python client/start_client.py`。默认直连本机 `127.0.0.1:8000`，与 `python start_server.py` 的默认监听端口一致，无需参数或 SSH 转发。控制台为 **http://127.0.0.1:8081/**；服务端示范选择网页仍使用 `8080`。
 
-先启动服务端，在服务端网页选择人类示范，再打开客户端控制台。默认进入 MANUAL，设备启动、Setup、Run、Stop 和 Reset 仍通过 EVA 原有界面执行；启动入口本身不启动远端机器人/CAT 进程或发布运动指令。
+先启动服务端，等待终端显示 `Ready`（模型加载期间尚未监听 policy 端口），在服务端网页选择人类示范，再打开客户端控制台。客户端在当前终端前台运行，按 Ctrl+C 结束控制台。默认进入 MANUAL，设备启动、Setup、Run、Stop 和 Reset 仍通过 EVA 原有界面执行；启动入口本身不启动远端机器人/CAT 进程或发布运动指令。
 
 日常启动不需要参数。切换任务、直连其他服务或修改网页端口时，再使用扩展参数：
 
@@ -26,7 +26,13 @@ python client/start_client.py --task draw
 python client/start_client.py --host 127.0.0.1 --port 8000 --web-port 18081
 ```
 
-默认服务与转发配置保存在 [configs/deploy.py](configs/deploy.py)。使用工作站已有的 `a100-firefly` SSH 配置和密钥；迁移到其他部署时修改普通配置，或用 `--host` / `--port` 显式直连覆盖。显式传入 `--host` 时不创建默认转发。端口已被无关进程占用时会报告冲突。
+默认服务配置保存在 [configs/deploy.py](configs/deploy.py)。其他地址可用 `--host` / `--port` 覆盖。远端 A100 服务单独提供扩展配置：
+
+```bash
+python client/start_client.py --config client/configs/a100.py
+```
+
+该配置使用已有的 `a100-firefly` SSH 配置和密钥，自动建立或复用 `127.0.0.1:9000 → a100-firefly:8000` 转发。退出时只关闭本次创建的转发；端口被无关进程占用时报告冲突。显式传入 `--host` 时直接连接指定服务。
 
 ROS2 使用工作站已安装的 **ROS Humble / Python 3.10**。入口自动加载 `/opt/ros/humble/setup.bash`；无需每次手动 source。客户端环境与模型服务端环境分离，保留 EVA 的 NumPy 1.26.4、WebSockets 13.1 等依赖，不将 ROS 或客户端依赖安装到服务端环境。
 
@@ -50,3 +56,5 @@ python client/start_client.py --dry-run
 uv sync --project client --extra dev --python 3.10
 client/.venv/bin/python -m pytest -c client/pyproject.toml client/tests -q
 ```
+
+Policy、网页、客户端及 R1 Lite/CAT 硬件入口均使用普通前台启动。硬件入口展开原厂 YAML 中的命令并保留延迟，由当前 SSH 进程托管，退出时清理本次启动的进程。

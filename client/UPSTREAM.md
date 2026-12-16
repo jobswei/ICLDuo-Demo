@@ -23,8 +23,8 @@ Integration changes:
   environment, ROS environment loading, task/endpoint options and a read-only
   dry run.
 - `policy_connection.py` reuses the verified SSH lifecycle from upstream
-  `tools/run_eva_a100.py`; the default connection comes from `configs/deploy.py`
-  and only an explicitly overridden host selects a direct connection.
+  `tools/run_eva_a100.py`; the default local connection comes from `configs/deploy.py`. The optional
+  `configs/a100.py` profile enables SSH forwarding for the remote A100 service.
 - `src/robots/__init__.py` registers only R1 Lite.
 - `src/core/devices/service.py` places device logs under outer
   `work_dirs/client/devices/`.
@@ -37,3 +37,5 @@ Integration changes:
 - The R1 Lite helper README points to the integrated launcher and client paths.
 - The imported ROS2 tests refer to the bundled deployment preset; new integration
   tests cover launch configuration and the ICLDuo wire protocol.
+
+- The R1 Lite/CAT launch adapters run attached SSH workers and supervise the original vendor YAML commands without terminal-multiplexer sessions; these changes are checked with fake processes, not live robot motion.

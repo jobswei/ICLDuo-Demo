@@ -1,4 +1,4 @@
-"""Start a policy and its dashboard in tmux, then wait for readiness."""
+"""Run a policy and its dashboard in this terminal until interrupted."""
 from __future__ import annotations
 
 import argparse
@@ -9,9 +9,11 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -63,24 +65,67 @@ def validate_assets(config: dict) -> None:
             raise FileNotFoundError(f'Missing {key}: {model[key]}')
 
 
-def write_launch(path: Path, module: str, options: list[tuple[str, list[str]]],
-                 log: Path, temporary_dir: Path) -> None:
+def write_launch(path: Path, options: list[tuple[str, list[str]]]) -> None:
     lines = ['#!/usr/bin/env bash', 'set -euo pipefail', f'cd -- {shlex.quote(str(ROOT))}']
-    # tmux may have been started from a different shell or environment.
+    # Preserve the interpreter and environment used for this launch.
     for name in ('PATH', 'PYTHONPATH', 'LD_LIBRARY_PATH', 'CUDA_VISIBLE_DEVICES',
                  'HF_HOME', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HF_ENDPOINT',
                  'TORCH_HOME', 'OMP_NUM_THREADS'):
         if name in os.environ:
             lines.append(f'export {name}={shlex.quote(os.environ[name])}')
-    lines += ['export PYTHONUNBUFFERED=1', 'export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"',
-             f'export TMPDIR={shlex.quote(str(temporary_dir))}',
-             f'printf \'%s\\n\' "$$" > {shlex.quote(str(path.with_suffix(".pid")))}',
-             f'exec {shlex.quote(sys.executable)} -m {module} ' + chr(92)]
-    for flag, values in options:
-        lines.append('  ' + shlex.join([flag, *values]) + ' ' + chr(92))
-    lines.append(f'  >> {shlex.quote(str(log))} 2>&1')
+    lines.append(f'exec {shlex.quote(sys.executable)} {shlex.quote(str(ROOT / "start_server.py"))} ' + chr(92))
+    for index, (flag, values) in enumerate(options):
+        continuation = ' ' + chr(92) if index + 1 < len(options) else ''
+        lines.append('  ' + shlex.join([flag, *values]) + continuation)
     atomic_write(path, '\n'.join(lines) + '\n')
     path.chmod(0o755)
+
+
+def start_service(module: str, options: list[tuple[str, list[str]]], log: Path,
+                  temporary_dir: Path) -> tuple[subprocess.Popen, threading.Thread]:
+    command = [sys.executable, '-u', '-m', module]
+    for flag, values in options:
+        command.extend([flag, *values])
+    env = dict(os.environ, PYTHONUNBUFFERED='1', TMPDIR=str(temporary_dir))
+    env.setdefault('OMP_NUM_THREADS', '8')
+    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, bufsize=0)
+
+    def tee_output():
+        with process.stdout, log.open('ab') as stream:
+            while chunk := process.stdout.read(65536):
+                stream.write(chunk)
+                stream.flush()
+                try:
+                    if hasattr(sys.stdout, 'buffer'):
+                        sys.stdout.buffer.write(chunk)
+                        sys.stdout.buffer.flush()
+                    else:
+                        sys.stdout.write(chunk.decode(errors='replace'))
+                        sys.stdout.flush()
+                except BrokenPipeError:
+                    pass
+
+    thread = threading.Thread(target=tee_output, daemon=True)
+    thread.start()
+    return process, thread
+
+
+def stop_services(services: dict[str, tuple[subprocess.Popen, threading.Thread]]) -> None:
+    for process, _thread in services.values():
+        if process.poll() is None:
+            process.terminate()
+    for process, thread in services.values():
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        thread.join(timeout=2)
+
+
+def interrupt(_signum, _frame) -> None:
+    raise KeyboardInterrupt
 
 
 def main() -> int:
@@ -138,8 +183,6 @@ def main() -> int:
                           'checkpoints': {k: v['model']['pretrained_state_dict'] for k, v in configs.items()}},
                          indent=2))
         return 0
-    if shutil.which('tmux') is None:
-        parser.error('tmux is required; install it before starting the services')
     try:
         for config in configs.values():
             validate_assets(config)
@@ -163,8 +206,6 @@ def main() -> int:
     run = ROOT / f'work_dirs/debug/iclduo_{args.task}_{stamp}'
     temporary_dir = run / 'tmp'
     temporary_dir.mkdir(parents=True)
-    sessions = {'policy': f'iclduo_policy_{args.task}_{stamp}',
-                'dashboard': f'iclduo_dashboard_{stamp}'}
     policy_options = [('--brain-config', [str(run / 'brain.yaml')]),
                       ('--act-config', [str(run / 'act.yaml')]),
                       ('--device', [args.device]), ('--brain-device', [args.brain_device]),
@@ -177,13 +218,13 @@ def main() -> int:
                          ('--state-file', [str(state_file)]), ('--media-root', [str(media_root)])]
     for stage, config in configs.items():
         atomic_write(run / f'{stage}.yaml', yaml.safe_dump(config, sort_keys=False))
-    write_launch(run / 'launch.sh', 'iclduo.serving.server', policy_options,
-                 run / 'server.log', temporary_dir)
-    write_launch(run / 'dashboard.sh', 'iclduo.dashboard.server', dashboard_options,
-                 run / 'dashboard.log', temporary_dir)
+    launch_options = [('--task', [args.task]), *policy_options, ('--dashboard-port', [str(args.dashboard_port)]),
+                      ('--media-root', [str(media_root)]), ('--state-file', [str(state_file)]),
+                      ('--timeout', [str(args.timeout)])]
+    write_launch(run / 'launch.sh', launch_options)
     state = {'status': 'starting', 'running': False, 'listen': f'{args.host}:{args.port}',
              'run_dir': str(run), 'launch_script': str(run / 'launch.sh'),
-             'tmux_session': sessions['policy'], 'dashboard_port': args.dashboard_port,
+             'launcher_pid': os.getpid(), 'dashboard_port': args.dashboard_port,
              'brain_checkpoint': configs['brain']['model']['pretrained_state_dict'],
              'act_checkpoint': configs['act']['model']['pretrained_state_dict'],
              'human_demo': demo_path, 'human_demo_configured': demo is not None, 'policy_seed': args.seed,
@@ -194,7 +235,10 @@ def main() -> int:
         atomic_write(run / 'readiness.json', json.dumps(state, indent=2) + '\n')
         atomic_write(state_file, json.dumps(state, indent=2) + '\n')
 
-    started = []
+    services = {}
+    previous_sigterm = signal.signal(signal.SIGTERM, interrupt)
+    interrupted = False
+    exit_code = 1
     try:
         with switch_lock(state_file):
             if state_file.exists():
@@ -204,19 +248,19 @@ def main() -> int:
                     raise RuntimeError('The state file already tracks a running policy; stop it first')
                 shutil.copy2(state_file, run / 'previous_server_state.json')
             save_state()
-            for name, script in [('policy', 'launch.sh'), ('dashboard', 'dashboard.sh')]:
+            for name, module, options in [('policy', 'iclduo.serving.server', policy_options),
+                                           ('dashboard', 'iclduo.dashboard.server', dashboard_options)]:
                 if name == 'dashboard' and reuse_dashboard:
                     continue
-                subprocess.run(['tmux', 'new-session', '-d', '-s', sessions[name],
-                                shlex.join(['bash', str(run / script)])], check=True)
-                started.append(sessions[name])
+                services[name] = start_service(module, options, run / f'{"server" if name == "policy" else name}.log', temporary_dir)
+            state['pid'] = services['policy'][0].pid
+            save_state()
         print(f'Loading {args.task} policy. Logs: {run / "server.log"}', flush=True)
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline:
-            for session in started:
-                if subprocess.run(['tmux', 'has-session', '-t', session],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                    raise RuntimeError(f'{session} exited; inspect logs in {run}')
+            for name, (process, _thread) in services.items():
+                if process.poll() is not None:
+                    raise RuntimeError(f'{name} exited with code {process.returncode}; inspect logs in {run}')
             try:
                 with connect(f'ws://127.0.0.1:{args.port}', compression=None,
                              max_size=None, open_timeout=2) as websocket:
@@ -235,25 +279,44 @@ def main() -> int:
         with switch_lock(state_file):
             # Preserve any demo/seed changes already made through the dashboard.
             state = json.loads(state_file.read_text())
-            state.update(status='ready', running=True,
-                         pid=int((run / 'launch.pid').read_text()))
+            state.update(status='ready', running=True)
             if state['human_demo'] == demo_path and state['policy_seed'] == args.seed:
                 state['websocket_metadata'] = metadata
             save_state()
-        print(f'Ready. Policy: ws://SERVER_IP:{args.port}\n'
-              f'Dashboard: http://SERVER_IP:{args.dashboard_port}\n'
-              f'tmux policy session: {sessions["policy"]}\nLogs: {run}', flush=True)
-        return 0
-    except (Exception, KeyboardInterrupt) as error:
-        for session in reversed(started):
-            subprocess.run(['tmux', 'kill-session', '-t', session],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        with switch_lock(state_file):
-            if state_file.exists() and json.loads(state_file.read_text()).get('run_dir') == str(run):
-                state.update(status='failed', running=False, error=str(error))
-                save_state()
+        address = '127.0.0.1' if args.host == '0.0.0.0' else args.host
+        print(f'Ready. Policy: ws://{address}:{args.port}\n'
+              f'Dashboard: http://{address}:{args.dashboard_port}\n'
+              f'Logs: {run}\nPress Ctrl+C to stop.', flush=True)
+        while True:
+            for name, (process, _thread) in services.items():
+                code = process.poll()
+                if code is not None:
+                    if name == 'policy' and code == 0:
+                        exit_code = 0
+                        return exit_code
+                    raise RuntimeError(f'{name} exited with code {code}; inspect logs in {run}')
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        interrupted = True
+        exit_code = 0
+        print('\nStopping policy and dashboard...', flush=True)
+        return exit_code
+    except Exception as error:
+        state['error'] = str(error)
         print(f'Start failed: {error}', file=sys.stderr)
         return 1
+    finally:
+        # Ignore repeated interrupts while reaping only children owned by this launch.
+        previous_sigint = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        stop_services(services)
+        with switch_lock(state_file):
+            if state_file.exists() and json.loads(state_file.read_text()).get('run_dir') == str(run):
+                state = json.loads(state_file.read_text()) | ({'error': state['error']} if 'error' in state else {})
+                state.update(status='stopped' if interrupted or exit_code == 0 else 'failed', running=False)
+                save_state()
+        signal.signal(signal.SIGINT, previous_sigint)
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 if __name__ == '__main__':

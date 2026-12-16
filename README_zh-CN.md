@@ -15,8 +15,6 @@ conda create -n iclduo python=3.11 -y
 conda activate iclduo
 pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
 pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
-sudo apt-get update
-sudo apt-get install -y tmux
 ```
 
 下文下载命令使用 ModelScope 1.40.2。FlashAttention 为可选组件，未安装时使用 PyTorch attention。后续命令均在仓库根目录、激活 `iclduo` 环境后执行。
@@ -99,10 +97,10 @@ modelscope download JobsWei/hw_proj SHA256SUMS \
 python start_server.py --task sort
 ```
 
-切换任务时使用 `--task cube` 或 `--task draw`，并下载对应权重。启动器会分别在 tmux 中启动 Policy 和网页，等待模型就绪后输出访问地址、会话名及日志目录。随后打开网页，选择服务器上已有的视频或输入完整路径，点击“使用此示范”，再让客户端发起推理。启动时无需准备或指定示范视频。
+切换任务时使用 `--task cube` 或 `--task draw`，并下载对应权重。启动器在当前终端运行 Policy 和网页，实时显示并保存日志，模型就绪后输出访问地址。终端保持前台运行，按 Ctrl+C 结束本次启动的服务。随后打开网页，选择服务器上已有的视频或输入完整路径，点击“使用此示范”，再让客户端发起推理。启动时无需准备或指定示范视频。
 
-- Policy WebSocket：`ws://SERVER_IP:8000`；健康检查：`http://SERVER_IP:8000/healthz`。
-- 网页：`http://SERVER_IP:8080`。
+- Policy WebSocket：`ws://127.0.0.1:8000`；健康检查：`http://127.0.0.1:8000/healthz`。
+- 网页：`http://127.0.0.1:8080`。
 - 大脑生成视频：`work_dirs/policy/iclduo_TASK/episode-XXXX/robot_video.mp4`。
 - 启动脚本、配置快照和日志：`work_dirs/debug/iclduo_TASK_TIMESTAMP/`。
 
@@ -126,7 +124,7 @@ python start_server.py --task draw \
 python -m iclduo.serving.demo "/absolute/path/inside/work_dirs/demo.mp4"
 ```
 
-当前服务记录在 `work_dirs/debug/iclduo_current_server.json`。重启时执行其中记录的 `launch.sh`，即可保留已修改的示范路径和 seed。全部参数见 `python start_server.py --help`。
+当前服务记录在 `work_dirs/debug/iclduo_current_server.json`。重启时在前台执行其中记录的 `launch.sh`，即可保留已修改的示范路径和 seed。全部参数见 `python start_server.py --help`。
 
 ## 4. 客户端协议
 
@@ -190,7 +188,7 @@ uv sync --project client --python 3.10
 python client/start_client.py
 ```
 
-入口自动使用 `client/.venv` 并加载 ROS Humble，控制台为 **http://127.0.0.1:8081/**。默认自动管理 `127.0.0.1:9000 → a100-firefly:8000` 的 SSH 转发，沿用工作站已有服务连接。`--task`、`--host`、`--port` 等参数仅作为扩展覆盖：例如 `--task cube` 或 `--task draw` 切换任务，`--host 127.0.0.1 --port 8000` 直连本地服务。先在服务端网页选择人类示范，再通过客户端控制台操作。
+入口自动使用 `client/.venv` 并加载 ROS Humble，控制台为 **http://127.0.0.1:8081/**。默认直连本机 `127.0.0.1:8000`，与 `python start_server.py` 的默认监听端口一致。`--task`、`--host`、`--port` 等参数仅作为扩展覆盖，例如 `--task cube` 或 `--task draw` 切换任务。远端 A100 部署可选用 `--config client/configs/a100.py`，经本地 `9000` 自动转发到 `a100-firefly:8000`。先在服务端网页选择人类示范，再通过客户端控制台操作。
 
 客户端沿用 R1 Lite 的相机/关节映射和同步执行策略：每次执行 36 个动作，发布频率为 15 Hz。DDS 使用已有环境中的 `FASTRTPS_DEFAULT_PROFILES_FILE`，也可通过 `--dds-profile PATH` 指定；默认文件为 `~/.ros/fastdds_r1lite_super_client.xml`。设备配置、录制和评估输出位于 `work_dirs/client/`。追加 `--dry-run` 可只检查配置，不连接服务器和硬件。ROS 前置条件、设备设置和验证方法见 [客户端说明](client/README.md)。
 

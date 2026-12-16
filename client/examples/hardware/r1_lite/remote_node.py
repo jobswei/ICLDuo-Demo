@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
-"""Start and supervise the remote R1 Lite / CAT stacks for the DEVICE tab.
+"""Run explicitly requested R1 Lite/CAT stacks through foreground SSH processes.
 
-The R1 Lite robot stack and the CAT GELLO teleop stack run on remote hosts,
-not on the EVA workstation. This wrapper gives the local device service a
-process it can start, monitor and stop: it launches the remote tmux sessions
-(the same commands ``run_hardware.sh`` uses), then stays alive until the
-session disappears. On SIGINT it asks the remote host to shut its stack down
-and exits, so Stop keeps working through the normal device service flow.
+ICLDuo integration: expand the vendor YAML commands directly, preserving their
+startup delays. No terminal multiplexer or detached remote session is created.
 """
 
 from __future__ import annotations
 
 import argparse
 import signal
+import shlex
 import subprocess
-import sys
 import time
+
+import yaml
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DISCOVERY_GUID_PREFIX = "44.53.00.5f.45.50.52.4f.53.49.4d.41"
 
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
@@ -47,46 +44,55 @@ def _scp(host: str, local_path: Path, remote_path: str) -> None:
         raise RuntimeError(f"scp to {host} failed: {result.stderr.strip()}")
 
 
-def _start_remote_tmux(host: str, session: str, command: str, *, restart: bool = False) -> None:
-    quoted = command.replace("'", "'\"'\"'")
-    prelude = ""
-    if restart:
-        # Stale sessions (dead gello, old operator script) must not be adopted;
-        # the teleop stack is cheap to relaunch, so always rebuild it.
-        prelude = f"\ntmux kill-session -t '{session}' 2>/dev/null || true"
-    _ssh(
-        host,
-        "bash -s -- <<'EVA_REMOTE'"
-        f"{prelude}"
-        f"\nif tmux has-session -t '{session}' 2>/dev/null; then"
-        "\n  echo '[r1lite-remote] session already running'"
-        "\nelse"
-        "\n  tmux new-session -d -s"
-        f" '{session}' '{quoted}'"
-        "\n  echo '[r1lite-remote] started session'"
-        "\nfi\nEVA_REMOTE",
-    )
-
-
-def _session_alive(host: str, session: str) -> bool:
-    return (
-        subprocess.run(
-            ["ssh", *SSH_OPTIONS, host, f"tmux has-session -t '{session}'"],
-            capture_output=True,
-            check=False,
-        ).returncode
-        == 0
-    )
-
-
-def _fire_and_forget(host: str, command: str) -> None:
-    """Ask the remote host to run the kill script; do not wait for it."""
-    subprocess.Popen(
-        ["ssh", *SSH_OPTIONS, host, command],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+def _start_remote(host: str, command: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        ["ssh", *SSH_OPTIONS, "-tt", host, "exec bash -lc " + shlex.quote(command)],
         start_new_session=True,
     )
+
+
+def supervise_script(jobs: list[tuple[str, list[str]]], environment: dict[str, str]) -> str:
+    """Keep parallel SDK commands attached to this script and stop its own groups."""
+    lines = [
+        "#!/usr/bin/env bash",
+        "set -eo pipefail",
+        "pids=()",
+        r"""
+cleanup() {
+  trap - EXIT INT TERM HUP
+  for pid in "${pids[@]}"; do
+    kill -TERM -- "-${pid}" 2>/dev/null || true
+  done
+  wait || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+""",
+    ]
+    for key, value in environment.items():
+        lines.append(f"export {key}={shlex.quote(value)}")
+    for directory, commands in jobs:
+        command = "set -e\n" + (f"cd -- {shlex.quote(directory)}\n" if directory else "")
+        command += "\n".join(commands)
+        lines += [f"setsid bash -lc {shlex.quote(command)} &", 'pids+=("$!")']
+    lines.append(r"""
+while (( ${#pids[@]} )); do
+  active=()
+  for pid in "${pids[@]}"; do
+    if kill -0 -- "-${pid}" 2>/dev/null; then
+      active+=("${pid}")
+    elif wait "${pid}"; then
+      :
+    else
+      exit "$?"
+    fi
+  done
+  pids=("${active[@]}")
+  if (( ${#pids[@]} )); then sleep 0.2; fi
+done
+""")
+    return "\n".join(lines)
 
 
 def _write_remote_script(host: str, remote_path: str, content: str, mode: str) -> None:
@@ -102,36 +108,26 @@ def _write_remote_script(host: str, remote_path: str, content: str, mode: str) -
     _ssh(host, f"chmod {mode} '{remote_path}'")
 
 
-def robot_bootstrap_script(args: argparse.Namespace) -> str:
-    source = args.r1lite_body_session_source
-    remote = args.r1lite_body_session_remote
+def robot_bootstrap_script(sessions: list[dict]) -> str:
     start_dir = "/home/r1lite/galaxea/install/startup_config/share/startup_config/script/boot"
-    yamls = "hdas.yaml mobiman.yaml ros2_discovery.yaml system.yaml tools.yaml"
-    return f"""#!/usr/bin/env bash
-set -euo pipefail
-
-R1LITE_BODY_SESSION_SOURCE="{source}"
-R1LITE_BODY_SESSION_REMOTE="{remote}"
-R1LITE_START_DIR="{start_dir}"
-
-rm -rf "${{R1LITE_BODY_SESSION_REMOTE}}"
-mkdir -p "${{R1LITE_BODY_SESSION_REMOTE}}"
-
-for yaml in {yamls}; do
-  cp "${{R1LITE_BODY_SESSION_SOURCE}}/${{yaml}}" "${{R1LITE_BODY_SESSION_REMOTE}}/${{yaml}}"
-done
-
-export START_DIR="${{R1LITE_START_DIR}}"
-
-for yaml in {yamls}; do
-  tmuxp load "${{R1LITE_BODY_SESSION_REMOTE}}/${{yaml}}" -d
-done
-
-printf '[r1lite-remote] started body sessions without vendor tabletop teleop\\n'
-while true; do
-  sleep 3600
-done
-"""
+    jobs = []
+    for session in sessions:
+        for window in session["windows"]:
+            directory = window.get("start_directory", session.get("start_directory", start_dir))
+            for pane in window["panes"]:
+                pane = {"shell_command": pane} if isinstance(pane, str) else pane
+                pane_dir = pane.get("start_directory", directory)
+                pane_dir = pane_dir.replace("${START_DIR}", start_dir).replace(
+                    "$START_DIR", start_dir
+                )
+                commands = []
+                for before in (session, window, pane):
+                    value = before.get("shell_command_before", [])
+                    commands.extend([value] if isinstance(value, str) else value)
+                value = pane["shell_command"]
+                commands.extend([value] if isinstance(value, str) else value)
+                jobs.append((pane_dir, commands))
+    return supervise_script(jobs, {"START_DIR": start_dir})
 
 
 def cat_fastdds_profile(args: argparse.Namespace) -> str:
@@ -178,55 +174,56 @@ def cat_fastdds_profile(args: argparse.Namespace) -> str:
 
 
 def cat_teleop_script(args: argparse.Namespace) -> str:
-    operator_line = ""
-    wait_pids = '"${gello_pid}"'
+    jobs = [
+        ("", [args.cat_joycon_cmd]),
+        (
+            "",
+            [
+                args.cat_gello_cmd
+                + " --ros-args -r /tabletop/hdas/feedback_arm_left:=/eva/hil/input_joint_state_arm_left -r /tabletop/hdas/feedback_arm_right:=/eva/hil/input_joint_state_arm_right"
+            ],
+        ),
+    ]
     if args.cat_operator_button:
-        operator_line = (
-            f'python3 "{args.cat_operator_button_remote}"'
-            f' --topic "{args.eva_operator_action_topic}" --hold-ms {args.hold_ms} &\n'
-            'button_pid="$!"\n'
+        jobs.append(
+            (
+                "",
+                [
+                    f"python3 {shlex.quote(args.cat_operator_button_remote)} --topic {shlex.quote(args.eva_operator_action_topic)} --hold-ms {args.hold_ms}"
+                ],
+            )
         )
-        wait_pids = '"${joycon_pid}" "${gello_pid}" "${button_pid}"'
-    return f"""#!/usr/bin/env bash
-set -euo pipefail
-
-CAT_FASTRTPS_PROFILE="{args.cat_fastrtps_profile}"
-CAT_GELLO_CMD="{args.cat_gello_cmd}"
-CAT_JOYCON_CMD="{args.cat_joycon_cmd}"
-CAT_OPERATOR_BUTTON_PATH="{args.cat_operator_button_remote}"
-
-export FASTRTPS_DEFAULT_PROFILES_FILE="${{CAT_FASTRTPS_PROFILE}}"
-
-bash -lc "${{CAT_JOYCON_CMD}}" &
-joycon_pid="$!"
-
-bash -lc "${{CAT_GELLO_CMD}} --ros-args -r /tabletop/hdas/feedback_arm_left:=/eva/hil/input_joint_state_arm_left -r /tabletop/hdas/feedback_arm_right:=/eva/hil/input_joint_state_arm_right" &
-gello_pid="$!"
-
-{operator_line}wait -n {wait_pids}
-"""
+    return supervise_script(jobs, {"FASTRTPS_DEFAULT_PROFILES_FILE": args.cat_fastrtps_profile})
 
 
-def start_robot(args: argparse.Namespace) -> None:
+def start_robot(args: argparse.Namespace) -> subprocess.Popen:
+    sessions = [
+        yaml.safe_load(
+            _ssh(
+                args.r1lite_host,
+                "cat -- " + shlex.quote(str(Path(args.r1lite_body_session_source) / name)),
+                capture=True,
+            )
+        )
+        for name in (
+            "hdas.yaml",
+            "mobiman.yaml",
+            "ros2_discovery.yaml",
+            "system.yaml",
+            "tools.yaml",
+        )
+    ]
     _write_remote_script(
         args.r1lite_host,
         args.r1lite_body_bootstrap_remote,
-        robot_bootstrap_script(args),
+        robot_bootstrap_script(sessions),
         "755",
     )
-    command = (
-        f"R1LITE_BODY_SESSION_SOURCE='{args.r1lite_body_session_source}' "
-        f"R1LITE_BODY_SESSION_REMOTE='{args.r1lite_body_session_remote}' "
-        f"{args.r1lite_body_bootstrap_remote}"
-    )
-    _start_remote_tmux(args.r1lite_host, args.r1lite_session, command)
-    print(
-        f"[r1lite-remote] robot stack requested on {args.r1lite_host}:{args.r1lite_session}",
-        flush=True,
-    )
+    print(f"[r1lite-remote] starting robot stack on {args.r1lite_host}", flush=True)
+    return _start_remote(args.r1lite_host, "exec " + shlex.quote(args.r1lite_body_bootstrap_remote))
 
 
-def start_teleop(args: argparse.Namespace) -> None:
+def start_teleop(args: argparse.Namespace) -> subprocess.Popen:
     _scp(
         args.cat_host,
         Path(__file__).resolve().parent / "cat_operator_button.py",
@@ -235,28 +232,16 @@ def start_teleop(args: argparse.Namespace) -> None:
     _ssh(args.cat_host, f"chmod 755 '{args.cat_operator_button_remote}'")
     _write_remote_script(args.cat_host, args.cat_fastrtps_profile, cat_fastdds_profile(args), "644")
     _write_remote_script(args.cat_host, args.cat_hil_teleop_remote, cat_teleop_script(args), "755")
-    command = (
-        f"{args.cat_setup_cmd}; CAT_FASTRTPS_PROFILE='{args.cat_fastrtps_profile}' "
-        f"CAT_OPERATOR_BUTTON_PATH='{args.cat_operator_button_remote}' "
-        f"EVA_OPERATOR_ACTION_TOPIC='{args.eva_operator_action_topic}' "
-        f"CAT_GELLO_CMD='{args.cat_gello_cmd}' CAT_JOYCON_CMD='{args.cat_joycon_cmd}' "
-        f"CAT_OPERATOR_BUTTON='{int(args.cat_operator_button)}' "
-        f"'{args.cat_hil_teleop_remote}'"
-    )
-    _start_remote_tmux(args.cat_host, args.cat_session, command, restart=True)
-    print(
-        f"[r1lite-remote] CAT teleop requested on {args.cat_host}:{args.cat_session}",
-        flush=True,
-    )
+    command = f"{args.cat_setup_cmd}; exec bash {shlex.quote(args.cat_hil_teleop_remote)}"
+    print(f"[r1lite-remote] starting CAT teleop on {args.cat_host}", flush=True)
+    return _start_remote(args.cat_host, command)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", choices=("robot", "teleop"), required=True)
+    parser.add_argument("--role", choices=("robot", "teleop", "all"), required=True)
     parser.add_argument("--r1lite-host", default="r1lite@192.168.12.12")
     parser.add_argument("--cat-host", default="cat@192.168.12.13")
-    parser.add_argument("--r1lite-session", default="eva_r1lite_robot")
-    parser.add_argument("--cat-session", default="eva_r1lite_teleop")
     parser.add_argument("--r1lite-kill-cmd", default="bash ~/workspace/robot/kill_robot.sh")
     parser.add_argument("--cat-kill-cmd", default="bash ~/kill_tele.sh")
     parser.add_argument(
@@ -269,7 +254,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "sessions.d/ATCStandard/R1LITEBody.d"
         ),
     )
-    parser.add_argument("--r1lite-body-session-remote", default="/tmp/eva_r1lite_body_no_teleop.d")
     parser.add_argument(
         "--cat-setup-cmd",
         default="source /opt/ros/humble/setup.bash && source /home/cat/galaxea/install/setup.bash",
@@ -297,48 +281,48 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--action-endpoint", default="tcp://127.0.0.1:5556")
     parser.add_argument("--startup-timeout-s", type=float, default=180.0)
     parser.add_argument("--poll-interval", type=float, default=10.0)
-    parser.add_argument("--ssh-failure-limit", type=int, default=3)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_arg_parser().parse_args(argv)
-    host = args.r1lite_host if args.role == "robot" else args.cat_host
-    session = args.r1lite_session if args.role == "robot" else args.cat_session
-    kill_cmd = args.r1lite_kill_cmd if args.role == "robot" else args.cat_kill_cmd
-    if args.role == "robot":
-        start_robot(args)
-    else:
-        start_teleop(args)
-
+    processes = []
     stopping = False
 
-    def request_stop(signum: int, _frame: object) -> None:
+    def request_stop(_signum: int, _frame: object) -> None:
         nonlocal stopping
-        if stopping:
-            return
         stopping = True
-        print(f"[r1lite-remote] stop requested (signal {signum}); killing remote stack", flush=True)
-        _fire_and_forget(host, kill_cmd)
-        raise SystemExit(0)
+        raise KeyboardInterrupt
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
-
-    failures = 0
-    while True:
-        time.sleep(max(1.0, args.poll_interval))
-        if not _session_alive(host, session):
-            failures += 1
-            if failures >= max(1, args.ssh_failure_limit):
-                print(
-                    f"[r1lite-remote] remote session {session} on {host} is gone; exiting",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                raise SystemExit(1)
-        else:
-            failures = 0
+    try:
+        if args.role in {"robot", "all"}:
+            processes.append((start_robot(args), args.r1lite_host, args.r1lite_kill_cmd))
+        if args.role in {"teleop", "all"}:
+            processes.append((start_teleop(args), args.cat_host, args.cat_kill_cmd))
+        while True:
+            for process, host, _kill_cmd in processes:
+                code = process.poll()
+                if code is not None:
+                    raise SystemExit(f"Remote foreground process on {host} exited with code {code}")
+            time.sleep(max(0.1, args.poll_interval))
+    except KeyboardInterrupt:
+        print("[r1lite-remote] stopping owned remote processes", flush=True)
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        for process, host, kill_cmd in processes:
+            if stopping:
+                # Retain the vendor shutdown commands for explicit DEVICE Stop/Ctrl+C.
+                _ssh(host, kill_cmd, check=False)
+            if process.poll() is None:
+                process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 if __name__ == "__main__":

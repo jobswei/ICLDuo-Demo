@@ -8,7 +8,7 @@ eval_cfg = dict(
     storage=dict(fps=15),
     cli_mode="real",
     inference_strategy="sync",
-    checkpoints=[dict(name="iclduo_sort", config="deploy.py", host="127.0.0.1", port=9000)],
+    checkpoints=[dict(name="iclduo_sort", config="deploy.py", host="127.0.0.1", port=8000)],
     tasks=[dict(prompt_en="Sort the items.", prompt_zh="整理物品",
                 milestones=(("complete", "Sort all items correctly"),))],
 )
