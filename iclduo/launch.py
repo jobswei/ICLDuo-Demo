@@ -18,8 +18,8 @@ import urllib.request
 import yaml
 from websockets.sync.client import connect
 
-from .policy.demo import atomic_write, switch_lock
-from .policy.msgpack_numpy import unpackb
+from .serving.demo import atomic_write, switch_lock
+from .serving.msgpack_numpy import unpackb
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -171,7 +171,7 @@ def main() -> int:
                          ('--state-file', [str(state_file)]), ('--media-root', [str(media_root)])]
     for stage, config in configs.items():
         atomic_write(run / f'{stage}.yaml', yaml.safe_dump(config, sort_keys=False))
-    write_launch(run / 'launch.sh', 'iclduo.policy.server', policy_options,
+    write_launch(run / 'launch.sh', 'iclduo.serving.server', policy_options,
                  run / 'server.log', temporary_dir)
     write_launch(run / 'dashboard.sh', 'iclduo.dashboard.server', dashboard_options,
                  run / 'dashboard.log', temporary_dir)

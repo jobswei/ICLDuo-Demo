@@ -37,14 +37,6 @@ class DinoV2Encoder(torch.nn.Module):
                              persistent=False)
 
     @property
-    def num_patches(self) -> int:
-        return self.dino_height // 14 * (self.dino_width // 14)
-
-    @property
-    def token_dim(self) -> int:
-        return int(self.model.config.hidden_size)
-
-    @property
     def num_register_tokens(self) -> int:
         return int(self.model.config.num_register_tokens)
 

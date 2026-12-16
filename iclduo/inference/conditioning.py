@@ -10,54 +10,29 @@ class ConditioningUnit:
 
     def __init__(self,
                  seperate_cfg: bool = False,
-                 take_over: bool = False,
                  input_params: tuple[str, ...] | None = None,
-                 output_params: tuple[str, ...] | None = None,
                  input_params_posi: dict[str, str] | None = None,
                  input_params_nega: dict[str, str] | None = None,
                  onload_model_names: tuple[str, ...] | None = None):
         self.seperate_cfg = seperate_cfg
-        self.take_over = take_over
         self.input_params = input_params
-        self.output_params = output_params
         self.input_params_posi = input_params_posi
         self.input_params_nega = input_params_nega
         self.onload_model_names = onload_model_names
 
-    def fetch_input_params(self) -> list[str]:
-        params = list(self.input_params or ())
-        params.extend((self.input_params_posi or {}).values())
-        params.extend((self.input_params_nega or {}).values())
-        return sorted(set(params))
-
-    def fetch_output_params(self) -> list[str]:
-        return list(self.output_params or ())
-
     def process(self, pipe, **kwargs) -> dict:
-        return {}
-
-    def post_process(self, pipe, **kwargs) -> dict:
         return {}
 
 
 class ConditioningRunner:
-
-    def __init__(self):
-        pass
 
     @staticmethod
     def _resolve_onload_modules(unit: ConditioningUnit,
                                 pipe: Any) -> list[torch.nn.Module]:
         modules: list[torch.nn.Module] = []
         names = unit.onload_model_names or ()
-        special_encoders = getattr(pipe, 'special_encoders', None)
         for name in names:
-            module = getattr(pipe, name, None)
-            if module is None and special_encoders is not None:
-                if isinstance(special_encoders, dict) and name in special_encoders:
-                    module = special_encoders[name]
-                elif hasattr(special_encoders, name):
-                    module = getattr(special_encoders, name)
+            module = getattr(pipe, name)
             if module is None or not isinstance(module, torch.nn.Module):
                 continue
             modules.append(module)
@@ -88,13 +63,7 @@ class ConditioningRunner:
                  inputs_posi: dict, inputs_nega: dict) -> tuple[dict, dict, dict]:
         onload_modules = self._onload_modules(unit, pipe)
         try:
-            if unit.take_over:
-                inputs_shared, inputs_posi, inputs_nega = unit.process(
-                    pipe,
-                    inputs_shared=inputs_shared,
-                    inputs_posi=inputs_posi,
-                    inputs_nega=inputs_nega)
-            elif unit.seperate_cfg:
+            if unit.seperate_cfg:
                 processor_inputs = {
                     name: inputs_posi.get(name_)
                     for name, name_ in unit.input_params_posi.items()
@@ -132,8 +101,7 @@ class NoiseInitializer(ConditioningUnit):
 
     def __init__(self):
         super().__init__(input_params=('height', 'width', 'num_frames', 'num_views',
-                                       'batch_size_per_device', 'seed', 'rand_device'),
-                         output_params=('noise', ))
+                                       'batch_size_per_device', 'seed', 'rand_device'))
 
     def process(self,
                 pipe: Any,
@@ -175,7 +143,6 @@ class PromptEmbedder(ConditioningUnit):
                              'prompt': 'negative_prompt',
                              'positive': 'positive'
                          },
-                         output_params=('context', ),
                          onload_model_names=('text_encoder', ))
 
     def encode_prompt(self, pipe: Any, prompt: str) -> torch.Tensor:
@@ -219,7 +186,6 @@ class InputVideoEmbedder(ConditioningUnit):
     def __init__(self):
         super().__init__(input_params=('input_video', 'noise', 'tiled', 'tile_size',
                                        'tile_stride', 'verbose', 'input_latents'),
-                         output_params=('latents', 'input_latents'),
                          onload_model_names=('vae', ))
 
     def process(self,
@@ -262,25 +228,21 @@ class InputVideoEmbedder(ConditioningUnit):
 class ImageEmbedderVAE(ConditioningUnit):
 
     def __init__(self):
-        super().__init__(input_params=('input_image', 'num_frames',
+        super().__init__(input_params=('input_image',
                                        'fuse_vae_embedding_in_latents', 'tiled',
                                        'tile_size', 'tile_stride', 'verbose',
-                                       'first_frame_latents', 'y'),
-                         output_params=('y', 'fuse_vae_embedding_in_latents',
-                                        'first_frame_latents'),
+                                       'first_frame_latents'),
                          onload_model_names=('vae', ))
 
     def process(self,
                 pipe: Any,
                 input_image: torch.Tensor | None,
-                num_frames: int,
                 fuse_vae_embedding_in_latents: bool,
                 tiled: bool,
                 tile_size: tuple[int, int],
                 tile_stride: tuple[int, int],
                 verbose: bool,
-                first_frame_latents: torch.Tensor | None = None,
-                y: torch.Tensor | None = None) -> dict:
+                first_frame_latents: torch.Tensor | None = None) -> dict:
         if input_image is None:
             return {}
         assert input_image.ndim == 5
@@ -318,53 +280,6 @@ class ImageEmbedderVAE(ConditioningUnit):
                 'fuse_vae_embedding_in_latents': True,
                 'first_frame_latents': first_frame_latents
             })
-        if pipe.dit.require_vae_embedding:
-            if y is not None:
-                batch_size, num_views = input_image.shape[:2]
-                if y.ndim == 6 and y.shape[0] == batch_size and (y.shape[1]
-                                                                 == num_views):
-                    y = rearrange(y, 'b v c t h w -> (b v) c t h w')
-                elif y.ndim == 6 and y.shape[0] == batch_size and (
-                        y.shape[1] == 1) and (pipe.view_packing_mode == 'width'):
-                    y = y[:, 0]
-                y = y.to(dtype=pipe.torch_dtype, device=pipe.device)
-            else:
-                image = pipe.packing_multi_view(input_image)
-                image = pipe.preprocess_image(image)
-                vae_input = repeat(image, 'b c h w -> b c t h w',
-                                   t=1).to(dtype=pipe.torch_dtype, device=pipe.device)
-                b, _, _, h, w = vae_input.shape
-                latent_h = h // pipe.vae.upsampling_factor
-                latent_w = w // pipe.vae.upsampling_factor
-                msk = torch.ones(b, num_frames, latent_h, latent_w, device=pipe.device)
-                msk[:, 1:] = 0
-                vae_input = torch.concat([
-                    vae_input,
-                    torch.zeros(b,
-                                3,
-                                num_frames - 1,
-                                h,
-                                w,
-                                device=image.device,
-                                dtype=vae_input.dtype)
-                ],
-                                         dim=2)
-                msk = torch.concat([
-                    torch.repeat_interleave(msk[:, 0:1], repeats=4, dim=1), msk[:, 1:]
-                ],
-                                   dim=1)
-                msk = msk.view(b, msk.shape[1] // 4, 4, latent_h, latent_w)
-                msk = msk.transpose(1, 2)
-                y = pipe.vae.encode(vae_input,
-                                    device=pipe.device,
-                                    tiled=tiled,
-                                    tile_size=tile_size,
-                                    tile_stride=tile_stride,
-                                    verbose=verbose)
-                y = y.to(dtype=pipe.torch_dtype, device=pipe.device)
-                y = torch.concat([msk, y], dim=1)
-                y = y.to(dtype=pipe.torch_dtype, device=pipe.device)
-            outputs['y'] = y
         return outputs
 
 
@@ -372,8 +287,7 @@ class ImageEmbedderFused(ConditioningUnit):
 
     def __init__(self):
         super().__init__(input_params=('latents', 'first_frame_latents',
-                                       'fuse_vae_embedding_in_latents'),
-                         output_params=('latents', 'fuse_vae_embedding_in_latents'))
+                                       'fuse_vae_embedding_in_latents'))
 
     def process(self,
                 pipe: Any,
@@ -393,8 +307,6 @@ class DemoVAEEncoder(ConditioningUnit):
     def __init__(self, main_view_only: bool = False) -> None:
         super().__init__(input_params=('icl_video', 'icl_latents', 'icl_padding_mask',
                                        'tiled', 'tile_size', 'tile_stride', 'verbose'),
-                         output_params=('icl_latents', 'icl_padding_mask',
-                                        'icl_pixel_padding_mask'),
                          onload_model_names=('vae', ))
         self.main_view_only = main_view_only
 
@@ -480,8 +392,6 @@ class DemoDinoEncoder(ConditioningUnit):
                                        'icl_padding_mask', 'icl_dino_tokens',
                                        'icl_dino_padding_mask',
                                        'icl_dino_time_indices'),
-                         output_params=('icl_dino_tokens', 'icl_dino_padding_mask',
-                                        'icl_dino_time_indices'),
                          onload_model_names=('dino_encoder', ))
         self.max_frames = max_frames
         self.frame_batch_size = frame_batch_size

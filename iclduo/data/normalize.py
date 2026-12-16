@@ -1,10 +1,10 @@
 import dataclasses
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 import numpy as np
 import torch
 from ..typing import ArrayDictLike, ArrayLike
-from ..utils.io import load_json
 
 _STAT_KEY_ALIASES = {
     'eef': 'eef_euler',
@@ -159,7 +159,7 @@ class NormStatsDict:
 
     @staticmethod
     def from_json_flexible(path: Path, group: str | None = None) -> 'NormStatsDict':
-        data = load_json(path)
+        data = json.loads(path.read_text())
         if group is not None:
             group_payload = data.get(group)
             if isinstance(group_payload, Mapping):
@@ -201,13 +201,13 @@ class NormStatsDict:
             start += stats.dim
         return None
 
-    def _apply_numpy(self, x: np.ndarray, method: str, op: str,
+    def _apply_numpy(self, x: np.ndarray, method: str,
                      symmetric_dims: int | Sequence[int] | None) -> np.ndarray:
         if not self.stats:
             return x.astype(np.float32, copy=False)
         default_stats = self.stats.get('default')
         if default_stats is not None and default_stats.dim >= x.shape[-1]:
-            fn = default_stats.norm if op == 'norm' else default_stats.denorm
+            fn = default_stats.denorm
             return np.asarray(fn(x, method=method, symmetric_dims=symmetric_dims),
                               dtype=np.float32)
         parts = []
@@ -219,7 +219,7 @@ class NormStatsDict:
             dim = stats.dim
             end = start + dim
             chunk = x[..., start:end]
-            fn = stats.norm if op == 'norm' else stats.denorm
+            fn = stats.denorm
             local_symmetric_dims = _local_symmetric_indices(symmetric_dims, start,
                                                             min(end, total_dim),
                                                             total_dim)
@@ -230,13 +230,13 @@ class NormStatsDict:
             parts.append(tail.astype(np.float32, copy=False))
         return np.concatenate(parts, axis=-1).astype(np.float32, copy=False)
 
-    def _apply_torch(self, x: torch.Tensor, method: str, op: str,
+    def _apply_torch(self, x: torch.Tensor, method: str,
                      symmetric_dims: int | Sequence[int] | None) -> torch.Tensor:
         if not self.stats:
             return x
         default_stats = self.stats.get('default')
         if default_stats is not None and default_stats.dim >= x.shape[-1]:
-            fn = default_stats.norm if op == 'norm' else default_stats.denorm
+            fn = default_stats.denorm
             return fn(x, method=method, symmetric_dims=symmetric_dims)
         parts = []
         start = 0
@@ -247,7 +247,7 @@ class NormStatsDict:
             dim = stats.dim
             end = start + dim
             chunk = x[..., start:end]
-            fn = stats.norm if op == 'norm' else stats.denorm
+            fn = stats.denorm
             local_symmetric_dims = _local_symmetric_indices(symmetric_dims, start,
                                                             min(end, total_dim),
                                                             total_dim)
@@ -259,7 +259,7 @@ class NormStatsDict:
         return torch.cat(parts, dim=-1)
 
     def _apply_mapping(
-            self, x: ArrayDictLike, method: str, op: str,
+            self, x: ArrayDictLike, method: str,
             symmetric_dims: int | Sequence[int] | None) -> dict[str, ArrayLike]:
         result: dict[str, ArrayLike] = {}
         grouped_stats = [stats for key, stats in self.stats.items() if key != 'default']
@@ -288,7 +288,7 @@ class NormStatsDict:
                 if key != 'default':
                     fallback_start += value.shape[-1]
                 continue
-            fn = stats.norm if op == 'norm' else stats.denorm
+            fn = stats.denorm
             local_symmetric_dims = _local_symmetric_indices(symmetric_dims, field_start,
                                                             field_end, total_dim)
             result[key] = fn(value, method=method, symmetric_dims=local_symmetric_dims)
@@ -305,14 +305,11 @@ class NormStatsDict:
         if isinstance(x, Mapping):
             return self._apply_mapping(x,
                                        method=method,
-                                       op='denorm',
                                        symmetric_dims=symmetric_dims)
         if isinstance(x, torch.Tensor):
             return self._apply_torch(x,
                                      method=method,
-                                     op='denorm',
                                      symmetric_dims=symmetric_dims)
         return self._apply_numpy(np.asarray(x, dtype=np.float32),
                                  method=method,
-                                 op='denorm',
                                  symmetric_dims=symmetric_dims)

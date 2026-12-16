@@ -11,10 +11,10 @@ import torch
 from einops import rearrange
 from PIL import Image
 
-from ..logger import rank0_logger as logger
-from ..pipelines.iclduo import ICLDuoPipeline
-from ..utils.data.action import concate_action
-from .websocket_policy_server import WebsocketPolicyServer
+from loguru import logger
+from ..inference.pipeline import ICLDuoPipeline
+from ..data.action import concate_action
+from .websocket import WebsocketPolicyServer
 
 
 class OpenPiPolicyService:

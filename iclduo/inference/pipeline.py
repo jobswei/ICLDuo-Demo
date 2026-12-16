@@ -11,18 +11,18 @@ from PIL import Image
 from torch import nn
 from tqdm.auto import tqdm
 from ..configuration import load_stage_config
-from ..core.loader.file import load_state_dict
+from ..checkpoints.files import load_state_dict
 from ..data.normalize import NormStatsDict
 from ..diffusion.scheduler import FlowMatchScheduler, WanUniPCScheduler
-from ..models.deva_action_dit import DeVAActionModel
+from ..models.action_dit import ActionModel
 from ..models.dino_encoder import DinoV2Encoder
 from ..models.wan_video_text_encoder import HuggingfaceTokenizer
-from ..models.wan_video_transfer_dit import WanVideoTransferDiT, WanICLDinoDiT
+from ..models.iclduo_dit import WanVideoTransferDiT, WanICLDinoDiT
 from ..typing import ActionOrState
-from ..utils.data import load_prompt_embedding
-from ..utils.data.action import split_action
-from ..utils.data.video import resize_video
-from ..utils.model_loader import load_components
+from ..data.prompt import load_prompt_embedding
+from ..data.action import split_action
+from ..data.video import resize_video
+from ..checkpoints.loader import load_components
 from .conditioning import ConditioningRunner, NoiseInitializer, PromptEmbedder, InputVideoEmbedder, ImageEmbedderVAE, ImageEmbedderFused, DemoVAEEncoder, DemoDinoEncoder
 from .forward import model_fn_wan_video_transfer, model_fn_wan2_2_4dit_icl
 
@@ -68,12 +68,8 @@ class ICLDuoPipeline(nn.Module):
             clean='whitespace') if self.text_conditioning_enabled else None
         self.dino_encoder = DinoV2Encoder(Path(
             model_cfg.dino_checkpoint_path)).to(init_device)
-        self.height_division_factor = self.vae.upsampling_factor * 2
-        self.width_division_factor = self.vae.upsampling_factor * 2
         self.time_division_factor = 4
-        self.time_division_remainder = 1
         self.unit_runner = ConditioningRunner()
-        self.post_units = []
         self.units = [NoiseInitializer(), PromptEmbedder(), InputVideoEmbedder()]
         self.action_model = None
         self.scheduler = FlowMatchScheduler('Wan')
@@ -90,8 +86,6 @@ class ICLDuoPipeline(nn.Module):
         if stage == 'brain':
             self.dit = WanVideoTransferDiT.from_dit(
                 dit,
-                fusion_mode='projector',
-                dino_enabled=True,
                 dino_spatial_pool=model_cfg.dino_spatial_pool).to(device=init_device,
                                                                   dtype=torch_dtype)
             self.units.append(DemoVAEEncoder())
@@ -106,7 +100,7 @@ class ICLDuoPipeline(nn.Module):
                 dit,
                 dino_spatial_pool=model_cfg.dino_spatial_pool).to(device=init_device,
                                                                   dtype=torch_dtype)
-            self.action_model = DeVAActionModel(
+            self.action_model = ActionModel(
                 action_dim=model_cfg.action_dim,
                 action_masks=model_cfg.action_masks,
                 video_hidden_size=int(dit.dim),
@@ -281,31 +275,6 @@ class ICLDuoPipeline(nn.Module):
                 shared['action_masks'] = [self.action_mask] * shared.get(
                     'batch_size_per_device', 1)
         return (shared, positive, negative)
-
-    def check_resize_height_width(self, height, width, num_frames=None):
-        if height % self.height_division_factor != 0:
-            height = (height + self.height_division_factor -
-                      1) // self.height_division_factor * self.height_division_factor
-            print(
-                f'height % {self.height_division_factor} != 0. We round it up to {height}.'
-            )
-        if width % self.width_division_factor != 0:
-            width = (width + self.width_division_factor -
-                     1) // self.width_division_factor * self.width_division_factor
-            print(
-                f'width % {self.width_division_factor} != 0. We round it up to {width}.'
-            )
-        if num_frames is None:
-            return (height, width)
-        else:
-            if num_frames % self.time_division_factor != self.time_division_remainder:
-                num_frames = (
-                    num_frames + self.time_division_factor - 1
-                ) // self.time_division_factor * self.time_division_factor + self.time_division_remainder
-                print(
-                    f'num_frames % {self.time_division_factor} != {self.time_division_remainder}. We round it up to {num_frames}.'
-                )
-            return (height, width, num_frames)
 
     def preprocess_image(self,
                          image,
@@ -674,9 +643,6 @@ class ICLDuoPipeline(nn.Module):
             if self.offload_models:
                 for name in self.in_iteration_models:
                     getattr(self, name).to('cpu')
-        for unit in self.post_units:
-            inputs_shared, _, _ = self.unit_runner(unit, self, inputs_shared,
-                                                   inputs_posi, {})
         self.vae.to(self.device)
         decode_latents = self.split_multi_view_latents(inputs_shared['latents'],
                                                        num_views)
@@ -900,9 +866,6 @@ class ICLDuoPipeline(nn.Module):
                 name: getattr(self, name).to('cpu')
                 for name in self.in_iteration_models
             }
-        for unit in self.post_units:
-            inputs_shared, _, _ = self.unit_runner(unit, self, inputs_shared,
-                                                   inputs_posi, inputs_nega)
         self.vae.to(self.device)
         decode_latents = self.split_multi_view_latents(inputs_shared['latents'],
                                                        num_views)

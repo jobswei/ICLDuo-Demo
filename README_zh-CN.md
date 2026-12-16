@@ -9,13 +9,12 @@ ICLDuo 的大脑将人类示范转换为机器人示范，小脑根据当前相�
 使用 Linux、Python 3.11 和支持 BF16 的 CUDA GPU，已在 A100 80 GB 上验证。启动脚本默认将小脑放在 GPU 0，大脑放在 GPU 1。
 
 ```bash
-git clone https://github.com/jobswei/ICLDuo.git
-cd ICLDuo
+git clone https://github.com/jobswei/ICLDuo-Demo.git
+cd ICLDuo-Demo
 conda create -n iclduo python=3.11 -y
 conda activate iclduo
 pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
 pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
-pip install modelscope==1.40.2 -i https://pypi.tuna.tsinghua.edu.cn/simple
 sudo apt-get update
 sudo apt-get install -y tmux
 ```
@@ -161,3 +160,19 @@ actions = client.infer(observation)["actions"]
 ```
 
 直接通过 WebSocket 修改只对运行中的 policy 生效；网页和 `scripts/set_demo.sh` 还会保存配置。相同输入与 seed 会产生相同的采样噪声，完整输出的可复现性还取决于模型执行方式和硬件。
+
+## 5. 代码组织
+
+| 路径 | 职责 |
+| --- | --- |
+| `iclduo/models/` | 基础 Wan DiT（`wan_video_dit.py`）、ICLDuo DiT（`iclduo_dit.py`）、VAE、DINO 和文本编码器，以及 `action_dit.py`（`ActionDiT`、`ActionModel`）。 |
+| `iclduo/inference/` | `pipeline.py` 组织大小脑推理，`conditioning.py` 准备条件输入，`forward.py` 执行模型前向。 |
+| `iclduo/checkpoints/` | 权重加载、张量文件访问和基础模型注册表。 |
+| `iclduo/data/` | 动作掩码、归一化统计、视频缩放和提示词嵌入。 |
+| `iclduo/diffusion/` | 推理采样调度器。 |
+| `iclduo/serving/` | OpenPI 服务、WebSocket 协议、序列化及示范/seed 控制。 |
+| `iclduo/dashboard/` | 网页服务和静态资源。 |
+| `iclduo/launch.py` | Policy 与网页启动器。 |
+| `iclduo/configuration.py` | 大小脑配置加载。 |
+
+推理管线通过 `from iclduo.inference import ICLDuoPipeline` 导入。命令行用法和任务配置路径沿用上文；已训练 checkpoint 的参数名称保持一致。

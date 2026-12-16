@@ -14,8 +14,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import yaml
 from websockets.sync.client import connect
 
-from ..policy.demo import set_policy_seed, switch_demo
-from ..policy.msgpack_numpy import unpackb
+from ..serving.demo import set_policy_seed, switch_demo
+from ..serving.msgpack_numpy import unpackb
 
 STATIC = Path(__file__).with_name('static')
 ROOT = Path(__file__).resolve().parents[2]

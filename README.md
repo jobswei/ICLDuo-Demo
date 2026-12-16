@@ -9,8 +9,8 @@ ICLDuo runs a brain model that turns a human demonstration into a robot demonstr
 Use Linux, Python 3.11, and a CUDA GPU supporting BF16. The deployment has been checked on A100 80 GB GPUs. The launcher uses GPU 0 for actions and GPU 1 for the brain by default.
 
 ```bash
-git clone https://github.com/jobswei/ICLDuo.git
-cd ICLDuo
+git clone https://github.com/jobswei/ICLDuo-Demo.git
+cd ICLDuo-Demo
 conda create -n iclduo python=3.11 -y
 conda activate iclduo
 pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cu126
@@ -161,3 +161,19 @@ Control messages:
 ```
 
 Direct WebSocket control changes only the running policy. The dashboard and `scripts/set_demo.sh` also persist changes. Matching seeds reproduce sampled noise for matching inputs; full output reproducibility also depends on model execution and hardware.
+
+## 5. Code layout
+
+| Path | Responsibility |
+| --- | --- |
+| `iclduo/models/` | Base Wan DiT (`wan_video_dit.py`), ICLDuo DiT (`iclduo_dit.py`), VAE, DINO and text encoders, and `action_dit.py` (`ActionDiT`, `ActionModel`). |
+| `iclduo/inference/` | `pipeline.py` orchestrates brain/action inference; `conditioning.py` prepares inputs; `forward.py` runs the models. |
+| `iclduo/checkpoints/` | Checkpoint loading, tensor-file access, and base-model registry. |
+| `iclduo/data/` | Action masks, normalization statistics, video resizing, and prompt embeddings. |
+| `iclduo/diffusion/` | Inference schedulers. |
+| `iclduo/serving/` | OpenPI service, WebSocket protocol, serialization, and demo/seed controls. |
+| `iclduo/dashboard/` | Web dashboard server and static assets. |
+| `iclduo/launch.py` | Policy/dashboard launcher. |
+| `iclduo/configuration.py` | Brain/action configuration loading. |
+
+Import the pipeline with `from iclduo.inference import ICLDuoPipeline`. CLI commands and task configuration paths remain as documented above. Existing trained checkpoint parameter names are preserved.

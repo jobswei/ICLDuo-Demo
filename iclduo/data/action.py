@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 import numpy as np
 import torch
-from ...typing import ActionMaskValue, ArrayLike
+from ..typing import ActionMaskValue, ArrayLike
 
 _ROT_DIMS = {'euler': 3, 'quat': 4, 'mat': 9}
 _FIELD_VARIANTS = {

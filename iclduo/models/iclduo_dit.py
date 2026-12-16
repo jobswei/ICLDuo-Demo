@@ -1,5 +1,4 @@
 from __future__ import annotations
-from typing import Literal
 import einops
 import torch
 import torch.nn.functional
@@ -40,33 +39,7 @@ class SourceCrossAttention(torch.nn.Module):
 
 
 class WanVideoTransferDiT(WanModel):
-    """WanModel with selectable demo-fusion mode.
-
-    - adapter: zero-init 1x1 Conv3d residual fusion (adapter output added to
-      the noisy latents).
-    - projector: 1x1 Conv3d over channel-concatenated [noisy, demo, mask]
-      replacing the noisy latents outright; identity-initialized on noisy
-      channels and zero-initialized on demo/mask channels, so initialization
-      matches the base model while demo channels receive immediate gradients
-      through the pretrained patch embedding.
-    - prefix: clean demo latents precede target latents in the temporal sequence.
-    """
-
-    def __init__(self,
-                 *args,
-                 fusion_mode: Literal['adapter', 'projector', 'prefix'] = 'adapter',
-                 dino_enabled: bool = False,
-                 dino_spatial_pool: int = 2,
-                 **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fusion_mode = fusion_mode
-        self.dino_spatial_pool = dino_spatial_pool
-        self.dino_grid = (DINO_GRID_H // dino_spatial_pool,
-                          DINO_GRID_W // dino_spatial_pool)
-        self._build_fusion_module()
-        self.dino_enabled = dino_enabled
-        if dino_enabled:
-            self._build_dino_modules()
+    """Brain video model conditioned on demo latents and DINO tokens."""
 
     def pool_dino_tokens(self, tokens: torch.Tensor) -> torch.Tensor:
         """(B, F*H*W, D) raw DINO patch tokens -> spatially pooled."""
@@ -85,59 +58,28 @@ class WanVideoTransferDiT(WanModel):
         return einops.rearrange(pooled, '(b f) d h w -> b (f h w) d', b=batch)
 
     def _build_fusion_module(self) -> None:
-        if self.fusion_mode == 'prefix':
-            return
-        latent_channels = self.out_dim
-        in_channels = self.in_dim + latent_channels + 1
-        hidden_channels = min(64, self.in_dim)
         parameter = next(self.parameters())
-        if self.fusion_mode == 'adapter':
-            self.source_channel_adapter = torch.nn.Sequential(
-                torch.nn.Conv3d(in_channels,
-                                hidden_channels,
-                                kernel_size=1,
-                                dtype=parameter.dtype,
-                                device=parameter.device), torch.nn.SiLU(),
-                torch.nn.Conv3d(hidden_channels,
-                                self.in_dim,
-                                kernel_size=1,
-                                dtype=parameter.dtype,
-                                device=parameter.device))
-            torch.nn.init.zeros_(self.source_channel_adapter[-1].weight)
-            torch.nn.init.zeros_(self.source_channel_adapter[-1].bias)
-        elif self.fusion_mode == 'projector':
-            self.input_projector = torch.nn.Conv3d(in_channels,
-                                                   self.in_dim,
-                                                   kernel_size=1,
-                                                   dtype=parameter.dtype,
-                                                   device=parameter.device)
-            with torch.no_grad():
-                self.input_projector.weight.zero_()
-                eye = torch.eye(self.in_dim,
-                                dtype=parameter.dtype,
-                                device=parameter.device)
-                self.input_projector.weight[:, :self.in_dim, 0, 0, 0] = eye
-                self.input_projector.bias.zero_()
-        else:
-            raise ValueError(f'Unsupported fusion_mode: {self.fusion_mode}')
+        self.input_projector = torch.nn.Conv3d(
+            self.in_dim + self.out_dim + 1, self.in_dim, kernel_size=1,
+            dtype=parameter.dtype, device=parameter.device)
+        with torch.no_grad():
+            self.input_projector.weight.zero_()
+            eye = torch.eye(self.in_dim, dtype=parameter.dtype, device=parameter.device)
+            self.input_projector.weight[:, :self.in_dim, 0, 0, 0] = eye
+            self.input_projector.bias.zero_()
 
     @classmethod
     def from_dit(cls,
                  dit: WanModel,
-                 fusion_mode: Literal['adapter', 'projector', 'prefix'] = 'adapter',
-                 dino_enabled: bool = False,
                  dino_spatial_pool: int = 2) -> 'WanVideoTransferDiT':
         wrapper = cls.__new__(cls)
         torch.nn.Module.__init__(wrapper)
         wrapper.__dict__.update(dit.__dict__)
-        wrapper.fusion_mode = fusion_mode
         wrapper.dino_spatial_pool = dino_spatial_pool
         wrapper.dino_grid = (DINO_GRID_H // dino_spatial_pool,
                              DINO_GRID_W // dino_spatial_pool)
         wrapper._build_fusion_module()
-        wrapper.dino_enabled = dino_enabled
-        if dino_enabled:
-            wrapper._build_dino_modules()
+        wrapper._build_dino_modules()
         return wrapper
 
     def _build_dino_modules(self) -> None:
@@ -248,11 +190,7 @@ class WanVideoTransferDiT(WanModel):
                                      hidden_states.shape[3], hidden_states.shape[4])
         ],
                                  dim=1)
-        if self.fusion_mode == 'projector':
-            return self.input_projector(fusion_input)
-        source_output = self.source_channel_adapter(fusion_input)
-        source_output = source_output * source_valid_mask.to(dtype=source_output.dtype)
-        return hidden_states + source_output
+        return self.input_projector(fusion_input)
 
 
 class WanICLDinoDiT(WanVideoTransferDiT):
@@ -268,10 +206,8 @@ class WanICLDinoDiT(WanVideoTransferDiT):
         wrapper = cls.__new__(cls)
         torch.nn.Module.__init__(wrapper)
         wrapper.__dict__.update(dit.__dict__)
-        wrapper.fusion_mode = 'adapter'
         wrapper.dino_spatial_pool = dino_spatial_pool
         wrapper.dino_grid = (DINO_GRID_H // dino_spatial_pool,
                              DINO_GRID_W // dino_spatial_pool)
-        wrapper.dino_enabled = True
         wrapper._build_dino_modules()
         return wrapper

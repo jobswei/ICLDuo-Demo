@@ -6,26 +6,19 @@ import einops
 from torch import nn
 from einops import rearrange
 from ..models.wan_video_dit import WanModel, sinusoidal_embedding_1d
-from ..models.wan_video_transfer_dit import WanVideoTransferDiT
+from ..models.iclduo_dit import WanVideoTransferDiT
 
 
 def model_fn_wan_video(dit: WanModel,
                        latents: torch.Tensor | None = None,
                        timestep: torch.Tensor | None = None,
                        context: torch.Tensor | None = None,
-                       action_conds: torch.Tensor | None = None,
-                       clip_feature: torch.Tensor | None = None,
-                       y: torch.Tensor | None = None,
                        fuse_vae_embedding_in_latents: bool = False,
                        batch_size_per_device: int = 1,
                        num_views: int = 1,
-                       conditioning_prefix_frames: int = 0,
                        self_attention_mask: torch.Tensor | None = None,
                        **kwargs) -> torch.Tensor:
-    if not 0 <= conditioning_prefix_frames < latents.shape[2]:
-        raise ValueError(
-            'conditioning_prefix_frames must leave at least one target frame.')
-    clean_frames = conditioning_prefix_frames + int(fuse_vae_embedding_in_latents)
+    clean_frames = int(fuse_vae_embedding_in_latents)
     if dit.seperated_timestep and clean_frames:
         num_tokens_per_frame = latents.shape[3] // dit.patch_size[1] * (
             latents.shape[4] // dit.patch_size[2])
@@ -59,20 +52,8 @@ def model_fn_wan_video(dit: WanModel,
     else:
         time_emb = dit.time_embedding(sinusoidal_embedding_1d(dit.freq_dim, timestep))
         time_mod = dit.time_projection(time_emb).unflatten(1, (6, dit.dim))
-    assert context is None or action_conds is None, 'context and action_conds cannot be used at the same time'
     if context is not None:
         context = dit.text_embedding(context)
-    else:
-        context = action_conds
-    if clip_feature is not None:
-        if not dit.has_image_input:
-            raise ValueError(
-                'clip_feature was provided but this Wan model has_image_input=False.')
-        if context is None:
-            raise ValueError(
-                'clip_feature requires text context or other conditioning context.')
-        clip_embedding = dit.img_emb(clip_feature)
-        context = torch.cat([clip_embedding, context], dim=1)
     hidden_states = latents
     if context is not None and hidden_states.shape[0] != context.shape[0]:
         if hidden_states.shape[0] == context.shape[0] * num_views:
@@ -81,8 +62,6 @@ def model_fn_wan_video(dit: WanModel,
             hidden_states = torch.cat([hidden_states] * context.shape[0], dim=0)
     if context is not None and timestep.shape[0] != context.shape[0]:
         timestep = torch.cat([timestep] * context.shape[0], dim=0)
-    if y is not None and dit.require_vae_embedding and (not dit.has_image_input):
-        hidden_states = torch.cat([hidden_states, y], dim=1)
     if num_views <= 0:
         raise ValueError(f'num_views must be positive, got {num_views}')
     batch_size = batch_size_per_device
@@ -120,9 +99,6 @@ def model_fn_wan_video_transfer(dit: WanVideoTransferDiT,
                                 latents: torch.Tensor | None = None,
                                 timestep: torch.Tensor | None = None,
                                 context: torch.Tensor | None = None,
-                                action_conds: torch.Tensor | None = None,
-                                clip_feature: torch.Tensor | None = None,
-                                y: torch.Tensor | None = None,
                                 icl_latents: torch.Tensor | None = None,
                                 icl_padding_mask: torch.Tensor | None = None,
                                 icl_dino_tokens: torch.Tensor | None = None,
@@ -132,68 +108,14 @@ def model_fn_wan_video_transfer(dit: WanVideoTransferDiT,
                                 batch_size_per_device: int = 1,
                                 num_views: int = 1,
                                 **kwargs) -> torch.Tensor:
-    if getattr(dit, 'fusion_mode', None) == 'prefix':
-        if dit.dino_enabled:
-            raise ValueError('VAE prefix conditioning requires DINO to be disabled.')
-        if icl_latents is None:
-            raise ValueError('VAE prefix conditioning requires icl_latents.')
-        if not dit.seperated_timestep:
-            raise ValueError('VAE prefix conditioning requires per-frame timesteps.')
-        if icl_latents.shape[:2] != latents.shape[:2] or icl_latents.shape[
-                3:] != latents.shape[3:]:
-            raise ValueError(
-                'VAE prefix and target must share batch, channels, and spatial shape.')
-        prefix_frames = icl_latents.shape[2]
-        if prefix_frames < 1:
-            raise ValueError('VAE prefix must contain at least one latent frame.')
-        prefix_latents = icl_latents.to(latents)
-        attention_mask = None
-        if icl_padding_mask is not None:
-            if icl_padding_mask.shape != (latents.shape[0], prefix_frames):
-                raise ValueError('VAE prefix padding mask must have shape [B,T].')
-            prefix_padding = icl_padding_mask.to(device=latents.device,
-                                                 dtype=torch.bool)
-            if prefix_padding.any():
-                prefix_latents = prefix_latents.masked_fill(
-                    prefix_padding[:, None, :, None, None], 0)
-                valid_frames = torch.cat([
-                    ~prefix_padding,
-                    torch.ones(latents.shape[0],
-                               latents.shape[2],
-                               device=latents.device,
-                               dtype=torch.bool)
-                ],
-                                         dim=1)
-                attention_mask = einops.repeat(valid_frames,
-                                               'b f -> b 1 (f h w)',
-                                               h=latents.shape[3] // dit.patch_size[1],
-                                               w=latents.shape[4] // dit.patch_size[2])
-        prediction = model_fn_wan_video(
-            dit=dit,
-            latents=torch.cat([prefix_latents, latents], dim=2),
-            timestep=timestep,
-            context=context,
-            action_conds=action_conds,
-            clip_feature=clip_feature,
-            y=y,
-            fuse_vae_embedding_in_latents=fuse_vae_embedding_in_latents,
-            conditioning_prefix_frames=prefix_frames,
-            self_attention_mask=attention_mask,
-            batch_size_per_device=batch_size_per_device,
-            num_views=num_views,
-            **kwargs)
-        return prediction[:, :, prefix_frames:]
     if icl_latents is not None:
         latents = dit.fuse_demo_latents(latents, icl_latents, icl_padding_mask)
-    if not dit.dino_enabled or icl_dino_tokens is None:
+    if icl_dino_tokens is None:
         return model_fn_wan_video(
             dit=dit,
             latents=latents,
             timestep=timestep,
             context=context,
-            action_conds=action_conds,
-            clip_feature=clip_feature,
-            y=y,
             fuse_vae_embedding_in_latents=fuse_vae_embedding_in_latents,
             batch_size_per_device=batch_size_per_device,
             num_views=num_views,
@@ -244,11 +166,6 @@ def model_fn_wan_video_transfer(dit: WanVideoTransferDiT,
         time_mod = dit.time_projection(time_emb).unflatten(1, (6, dit.dim))
     if context is not None:
         context = dit.text_embedding(context)
-    else:
-        context = action_conds
-    if clip_feature is not None:
-        clip_embedding = dit.img_emb(clip_feature)
-        context = torch.cat([clip_embedding, context], dim=1)
     hidden_states = latents
     if context is not None and hidden_states.shape[0] != context.shape[0]:
         if hidden_states.shape[0] == context.shape[0] * num_views:
@@ -257,8 +174,6 @@ def model_fn_wan_video_transfer(dit: WanVideoTransferDiT,
             hidden_states = torch.cat([hidden_states] * context.shape[0], dim=0)
     if context is not None and timestep.shape[0] != context.shape[0]:
         timestep = torch.cat([timestep] * context.shape[0], dim=0)
-    if y is not None and dit.require_vae_embedding and (not dit.has_image_input):
-        hidden_states = torch.cat([hidden_states, y], dim=1)
     batch_size = batch_size_per_device
     hidden_states = dit.patchify(hidden_states)
     num_frames, height, width = hidden_states.shape[2:]

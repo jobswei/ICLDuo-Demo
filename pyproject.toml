@@ -13,6 +13,7 @@ dependencies = [
     "diffusers @ git+https://github.com/huggingface/diffusers.git@717f9031f13b1ed0b2c22bfa8eb02a7ec74a8d4f",
     "safetensors==0.8.0",
     "huggingface_hub==1.28.0",
+    "modelscope==1.40.2",
     "numpy==1.26.0",
     "accelerate",
     "decord",
@@ -33,7 +34,7 @@ dependencies = [
 ]
 
 [project.scripts]
-iclduo-server = "iclduo.policy.server:main"
+iclduo-server = "iclduo.serving.server:main"
 iclduo-dashboard = "iclduo.dashboard.server:main"
 
 [tool.setuptools.package-data]

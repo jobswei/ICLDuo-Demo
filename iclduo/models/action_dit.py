@@ -146,7 +146,7 @@ class ActionTransformerBlock(nn.Module):
         return hidden_states + self.feed_forward(self.output_norm(hidden_states))
 
 
-class DeVAActionDiT(nn.Module):
+class ActionDiT(nn.Module):
 
     def __init__(self,
                  hidden_size: int = 1536,
@@ -211,8 +211,8 @@ class DeVAActionDiT(nn.Module):
         return self.proj_out_2(hidden_states)
 
 
-class DeVAActionModel(nn.Module):
-    """DeVA action branch conditioned on video and text features."""
+class ActionModel(nn.Module):
+    """Action branch conditioned on video and text features."""
 
     def __init__(self,
                  action_dim: int,
@@ -252,7 +252,7 @@ class DeVAActionModel(nn.Module):
             raise ValueError(f'Action dimension must be positive, got {action_dim}.')
         if resolved_video_feature_dim != action_cross_attention_dim:
             raise ValueError(
-                f'DeVA action cross-attention consumes video trunk features directly, so the video hidden size must match the action cross-attention dimension. Got {video_hidden_size} and {action_cross_attention_dim}.'
+                f'Action cross-attention consumes video trunk features directly, so the video hidden size must match the action cross-attention dimension. Got {video_hidden_size} and {action_cross_attention_dim}.'
             )
         if num_future_tokens <= 0:
             raise ValueError(
@@ -274,7 +274,7 @@ class DeVAActionModel(nn.Module):
             action_dim=action_dim,
             hidden_size=action_hidden_size,
             explicit_swish=explicit_swish) if not self.action_masks else None
-        self.action_dit = DeVAActionDiT(hidden_size=action_hidden_size,
+        self.action_dit = ActionDiT(hidden_size=action_hidden_size,
                                         output_dim=action_output_dim,
                                         num_layers=action_num_layers,
                                         num_attention_heads=action_num_attention_heads,
@@ -307,42 +307,6 @@ class DeVAActionModel(nn.Module):
         self.ignore_context_attention_mask = ignore_context_attention_mask
         nn.init.normal_(self.future_tokens.weight, mean=0.0, std=0.02)
         nn.init.normal_(self.position_embedding.weight, mean=0.0, std=0.02)
-
-    def initialize_deva_weights(self) -> None:
-        self.to_empty(device=torch.device('cpu'))
-        for linear in (self.action_dit.timestep_encoder.timestep_embedding.linear_1,
-                       self.action_dit.timestep_encoder.timestep_embedding.linear_2):
-            linear.reset_parameters()
-        for block in self.action_dit.transformer_blocks:
-            block.input_norm.modulation.reset_parameters()
-            for linear in (block.attention.to_q, block.attention.to_k,
-                           block.attention.to_v, block.attention.to_out[0]):
-                linear.reset_parameters()
-            block.feed_forward.net[0].proj.reset_parameters()
-            block.feed_forward.net[2].reset_parameters()
-        self.action_dit.proj_out_1.reset_parameters()
-        self.action_dit.proj_out_2.reset_parameters()
-        encoders = [head['encoder'] for head in self.action_heads.values()
-                    ] if self.action_masks else [self.action_encoder]
-        decoders = [head['decoder'] for head in self.action_heads.values()
-                    ] if self.action_masks else [self.action_decoder]
-        for encoder in encoders:
-            for linear in (encoder.W1, encoder.W2, encoder.W3):
-                linear.reset_parameters()
-        for decoder in decoders:
-            for linear in (decoder.layer1, decoder.layer2):
-                linear.reset_parameters()
-        nn.init.normal_(self.future_tokens.weight, mean=0.0, std=0.02)
-        nn.init.normal_(self.position_embedding.weight, mean=0.0, std=0.02)
-        self.crossattn_emb_proj_for_action[0].reset_parameters()
-
-    @property
-    def text_projection(self) -> nn.Sequential:
-        return self.crossattn_emb_proj_for_action
-
-    @property
-    def num_video_features(self) -> int:
-        return self.action_dit.num_cross_attention_layers
 
     def forward(self,
                 noisy_actions: torch.Tensor,
