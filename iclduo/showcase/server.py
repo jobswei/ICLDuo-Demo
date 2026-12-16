@@ -319,7 +319,8 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.daemon_threads = True
         server.gallery = gallery
-        print(f'ICLDuo showcase: http://{args.host}:{args.port}', flush=True)
+        display_host = '127.0.0.1' if args.host == '0.0.0.0' else args.host
+        print(f'ICLDuo showcase: http://{display_host}:{args.port}', flush=True)
         print(f'Demonstrations: {gallery.root}', flush=True)
         try:
             server.serve_forever()

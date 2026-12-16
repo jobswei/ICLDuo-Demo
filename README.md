@@ -221,7 +221,7 @@ Start the gallery from the repository root without loading models or starting a 
 python -m iclduo.showcase.server --host 0.0.0.0 --port 8090
 ```
 
-Open `http://SERVER_IP:8090`. The gallery presents **human demonstration → brain imagination → action execution**, with sequential playback, parallel comparison, speed and timeline controls, optional automatic next-case playback (off by default), large video previews, and a fullscreen presentation mode. Keyboard shortcuts: Space to play/pause, arrow keys to switch cases, F to enter presentation mode, and Escape to leave it.
+Open `http://127.0.0.1:8090` on the server, or `http://SERVER_IP:8090` from another machine. `0.0.0.0` is the listening address; use the local address or server IP in your browser. The gallery presents **human demonstration → brain imagination → action execution**, with sequential playback, parallel comparison, speed and timeline controls, optional automatic next-case playback (off by default), large video previews, and a fullscreen presentation mode. Keyboard shortcuts: Space to play/pause, arrow keys to switch cases, F to enter presentation mode, and Escape to leave it.
 
 The gray-white presentation includes side-by-side ICLDuo architecture and SceneDuo data figures, each with a full-size preview.
 
