@@ -16,5 +16,3 @@ Relative paths in the low-level helpers are resolved from `client/`.
 Starting the main client does not execute these hardware start/reset helpers.
 Use the console's DEVICE controls for the existing robot workflow; robot motion
 is initiated separately through its explicit control actions.
-
-Hardware helpers run in the foreground and stream their output through SSH. Vendor YAML commands and delays are preserved; Ctrl+C/DEVICE Stop uses the existing vendor shutdown commands and closes the owned SSH workers.

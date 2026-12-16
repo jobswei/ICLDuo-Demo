@@ -57,4 +57,4 @@ uv sync --project client --extra dev --python 3.10
 client/.venv/bin/python -m pytest -c client/pyproject.toml client/tests -q
 ```
 
-Policy、网页、客户端及 R1 Lite/CAT 硬件入口均使用普通前台启动。硬件入口展开原厂 YAML 中的命令并保留延迟，由当前 SSH 进程托管，退出时清理本次启动的进程。
+Robot/CAT 沿用 EVA 原有的 tmux/tmuxp 启动、监控和停止流程，相关工具使用远端机器人/CAT 主机已有环境。客户端入口和 DEVICE 操作方式保持不变。ICLDuo Policy Server 及其示范网页通过 `python start_server.py` 在当前终端前台运行。

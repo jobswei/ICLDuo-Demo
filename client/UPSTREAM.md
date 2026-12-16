@@ -37,5 +37,3 @@ Integration changes:
 - The R1 Lite helper README points to the integrated launcher and client paths.
 - The imported ROS2 tests refer to the bundled deployment preset; new integration
   tests cover launch configuration and the ICLDuo wire protocol.
-
-- The R1 Lite/CAT launch adapters run attached SSH workers and supervise the original vendor YAML commands without terminal-multiplexer sessions; these changes are checked with fake processes, not live robot motion.
