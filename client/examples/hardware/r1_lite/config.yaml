@@ -1,0 +1,132 @@
+robot:
+  r1_lite:
+    label: Galaxea R1 Lite
+    defaults: {teleop: gello_leader, camera: external}
+    launch:
+      python: .venv/bin/python
+      module: examples.hardware.r1_lite.remote_node
+      fixed: [--role, robot]
+    settings:
+      obs_endpoint: tcp://127.0.0.1:5555
+      action_endpoint: tcp://127.0.0.1:5556
+      r1lite_host: r1lite@192.168.12.12
+      cat_host: cat@192.168.12.13
+      r1lite_kill_cmd: bash ~/workspace/robot/kill_robot.sh
+      cat_kill_cmd: bash ~/kill_tele.sh
+      startup_timeout_s: 240.0
+      poll_interval: 10.0
+    config:
+      robot:
+        type: r1_lite
+        initial_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0]
+        safe_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0]
+        eef_reference_frame: torso_link3
+        gripper_open_threshold: 50.0
+        gripper_open: 100.0
+        gripper_close: 0.0
+      transport:
+        type: ros2
+        node_name: eva_client
+        sub_endpoint: tcp://127.0.0.1:5555
+        pub_endpoint: tcp://127.0.0.1:5556
+        disabled_cameras: []
+        disabled_groups: []
+        topics:
+          camera_topics:
+            head: /hdas/camera_head/right_raw/image_raw_color/compressed
+            left_wrist: /hdas/camera_wrist_left/color/image_raw/compressed
+            right_wrist: /hdas/camera_wrist_right/color/image_raw/compressed
+          group_topics:
+            left_arm:
+              state_topic: /hdas/feedback_arm_left
+              command_topic: /motion_target/target_joint_state_arm_left
+              eef_state_topic: /relaxed_ik/motion_control/pose_ee_arm_left
+              gripper_state_topic: /hdas/feedback_gripper_left
+              gripper_command_topic: /motion_target/target_position_gripper_left
+              hil_input_topic: /eva/hil/input_joint_state_arm_left
+            right_arm:
+              state_topic: /hdas/feedback_arm_right
+              command_topic: /motion_target/target_joint_state_arm_right
+              eef_state_topic: /relaxed_ik/motion_control/pose_ee_arm_right
+              gripper_state_topic: /hdas/feedback_gripper_right
+              gripper_command_topic: /motion_target/target_position_gripper_right
+              hil_input_topic: /eva/hil/input_joint_state_arm_right
+      collection:
+        schema:
+          robot_type: r1_lite
+          arms:
+            left_arm: left
+            right_arm: right
+          cameras:
+            cam_high: observation.images.cam_high
+            cam_left_wrist: observation.images.cam_left_wrist
+            cam_right_wrist: observation.images.cam_right_wrist
+        transport:
+          ros1:
+            primary_camera: ''
+            max_frame_skew_sec: 0.1
+            groups: {}
+          ros2:
+            primary_camera: ''
+            max_frame_skew_sec: 0.3
+            groups:
+              left_arm:
+                qpos_topic: /hdas/feedback_arm_left
+                qpos_gripper_topic: /hdas/feedback_gripper_left
+                eef_topic: /relaxed_ik/motion_control/pose_ee_arm_left
+                action_qpos_topic: /motion_target/target_joint_state_arm_left
+                action_qpos_gripper_source: operator
+                action_qpos_gripper_topic: null
+                action_qpos_gripper_binary: true
+                action_eef_topic: /relaxed_ik/motion_control/pose_ee_arm_left
+              right_arm:
+                qpos_topic: /hdas/feedback_arm_right
+                qpos_gripper_topic: /hdas/feedback_gripper_right
+                eef_topic: /relaxed_ik/motion_control/pose_ee_arm_right
+                action_qpos_topic: /motion_target/target_joint_state_arm_right
+                action_qpos_gripper_source: operator
+                action_qpos_gripper_topic: null
+                action_qpos_gripper_binary: true
+                action_eef_topic: /relaxed_ik/motion_control/pose_ee_arm_right
+      operator_control:
+        enabled: true
+        action_topic: /eva/operator_action
+teleop:
+  gello_leader:
+    label: Leader (GELLO)
+    operation: leader
+    launch:
+      python: .venv/bin/python
+      module: examples.hardware.r1_lite.remote_node
+      fixed: [--role, teleop]
+    settings:
+      r1lite_host: r1lite@192.168.12.12
+      cat_host: cat@192.168.12.13
+      r1lite_discovery_server_ip: 192.168.12.12
+      cat_ros2_local_ip: 192.168.12.13
+      cat_kill_cmd: bash ~/kill_tele.sh
+      eva_operator_action_topic: /eva/operator_action
+      startup_timeout_s: 120.0
+      poll_interval: 10.0
+    robots:
+    - r1_lite
+    controls:
+      motion: {control: joy.x, key: X, gesture: hold, hold_ms: 600}
+      record_toggle: {control: joy.x, key: X, gesture: tap}
+      record_save: {control: joy.y, key: Y, gesture: tap}
+      record_cancel: {control: joy.x, key: X, gesture: tap}
+  vr_webxr:
+    client:
+      arms:
+        left_arm:
+          controller: left
+        right_arm:
+          controller: right
+      gripper:
+        open_value: 100.0
+        close_value: 0.0
+camera:
+  none: {}
+  external:
+    follows_robot: true
+    launch_disabled_reason: Starts with Robot

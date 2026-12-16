@@ -171,5 +171,24 @@ actions = client.infer(observation)["actions"]
 | `iclduo/dashboard/` | 网页服务和静态资源。 |
 | `start_server.py` | Policy 与网页启动器。 |
 | `iclduo/configuration.py` | 大小脑配置加载。 |
+| `client/` | EVA R1 Lite 网页控制台、ROS2 传输、任务配置和独立 Python 环境。 |
 
 推理管线通过 `from iclduo.inference import ICLDuoPipeline` 导入。命令行用法和任务配置路径沿用上文；已训练 checkpoint 的参数名称保持一致。
+
+## 6. 启动 R1 Lite 客户端
+
+工作站客户端已整合在 [client/](client/README.md)。首次用 uv 安装独立的 Python 3.10 环境：
+
+```bash
+uv sync --project client --python 3.10
+```
+
+在仓库根目录直接复制以下命令启动：
+
+```bash
+python client/start_client.py
+```
+
+入口自动使用 `client/.venv` 并加载 ROS Humble，控制台为 **http://127.0.0.1:8081/**。默认自动管理 `127.0.0.1:9000 → a100-firefly:8000` 的 SSH 转发，沿用工作站已有服务连接。`--task`、`--host`、`--port` 等参数仅作为扩展覆盖：例如 `--task cube` 或 `--task draw` 切换任务，`--host 127.0.0.1 --port 8000` 直连本地服务。先在服务端网页选择人类示范，再通过客户端控制台操作。
+
+客户端沿用 R1 Lite 的相机/关节映射和同步执行策略：每次执行 36 个动作，发布频率为 15 Hz。DDS 使用已有环境中的 `FASTRTPS_DEFAULT_PROFILES_FILE`，也可通过 `--dds-profile PATH` 指定；默认文件为 `~/.ros/fastdds_r1lite_super_client.xml`。设备配置、录制和评估输出位于 `work_dirs/client/`。追加 `--dry-run` 可只检查配置，不连接服务器和硬件。ROS 前置条件、设备设置和验证方法见 [客户端说明](client/README.md)。

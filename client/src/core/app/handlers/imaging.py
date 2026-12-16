@@ -1,0 +1,162 @@
+"""Action processing utilities — chunk normalization, trajectory interpolation,
+and image preprocessing (resize/pad/layout).
+"""
+
+from __future__ import annotations
+
+import io
+
+import numpy as np
+from PIL import Image
+
+from core.utils.images import resize_direct, resize_with_pad
+
+
+def normalize_action_chunk(actions: object) -> np.ndarray:
+    """Normalize an action payload to a 2D float32 array.
+
+    Args:
+        actions: Action payload shaped [D] or [T, D].
+
+    Returns:
+        Normalized [T, D] float32 array.
+    """
+    # np.array (not asarray) to force a writable, owned copy: the policy socket may hand
+    # back a read-only buffer (msgpack-backed) and downstream snaps gripper dims in place.
+    chunk = np.array(actions, dtype=np.float32)
+    if chunk.ndim == 1:
+        chunk = chunk[np.newaxis, :]
+    if chunk.ndim != 2:
+        raise ValueError(f"Expected actions to have 1 or 2 dims, got shape {chunk.shape}")
+    return chunk
+
+
+def snap_gripper_dims(
+    action: np.ndarray,
+    gripper_mask: tuple[bool, ...],
+    threshold: float = 0.5,
+    open_value: float = 1.0,
+    close_value: float = 0.0,
+) -> np.ndarray:
+    """Binarize configured gripper dimensions of an action in place.
+
+    Args:
+        action: Action vector [D].
+        gripper_mask: Per-dimension flags marking gripper entries.
+        threshold: Cutoff applied to each gripper value.
+        open_value: Command value for an open gripper.
+        close_value: Command value for a closed gripper.
+
+    Returns:
+        The same action array with gripper dims snapped to close/open values.
+    """
+    for idx, is_gripper in enumerate(gripper_mask):
+        if is_gripper and idx < len(action):
+            action[idx] = open_value if action[idx] >= threshold else close_value
+    return action
+
+
+def build_linear_trajectory(current: np.ndarray, target: np.ndarray, steps: int) -> np.ndarray:
+    """Linearly interpolate between two vectors.
+
+    Args:
+        current: Start vector.
+        target: End vector (same shape as current).
+        steps: Number of interpolation steps.
+
+    Returns:
+        Interpolated [steps, D] float32 array.
+    """
+    current_vector = np.asarray(current, dtype=np.float32)
+    target_vector = np.asarray(target, dtype=np.float32)
+    if current_vector.shape != target_vector.shape:
+        raise ValueError(
+            f"Linear trajectory shape mismatch: "
+            f"current={current_vector.shape}, target={target_vector.shape}"
+        )
+    return np.linspace(current_vector, target_vector, num=max(2, steps), dtype=np.float32)
+
+
+def prepare_image(
+    image: np.ndarray,
+    convert_bgr_to_rgb: bool,
+    height: int,
+    width: int,
+    resize_pad: bool = True,
+    image_layout: str = "chw",
+) -> np.ndarray:
+    """Preprocess an image into the model's expected layout and size.
+
+    Args:
+        image: Source image array.
+        convert_bgr_to_rgb: Swap channel order from BGR to RGB when True.
+        height: Target height.
+        width: Target width.
+        resize_pad: Pad to preserve aspect ratio when True, else resize directly.
+        image_layout: "chw" to transpose to channel-first, else channel-last.
+
+    Returns:
+        Processed uint8 array in the requested layout.
+    """
+    converted = np.asarray(image)
+    if converted.dtype != np.uint8:
+        converted = np.clip(converted, 0, 255).astype(np.uint8)
+    if converted.ndim == 2:
+        converted = np.repeat(converted[..., None], 3, axis=2)
+    if convert_bgr_to_rgb and converted.ndim == 3 and converted.shape[2] == 3:
+        converted = converted[:, :, ::-1]
+    if resize_pad:
+        converted = resize_with_pad(converted, height, width)
+    else:
+        converted = resize_direct(converted, height, width)
+    if image_layout == "chw":
+        return np.transpose(converted, (2, 0, 1))
+    return converted
+
+
+def prepare_reference_observation(source: dict) -> dict:
+    """Materialize a durable HIL source with its captured preprocessing settings."""
+    observation = dict(source)
+    transform = observation.pop('_reference_image_transform')
+    images = {}
+    for key, image in observation['images'].items():
+        if image['encoding'] == 'compressed':
+            images[key] = prepare_compressed_image(image['data'], **transform)
+        elif image['encoding'] == 'array':
+            images[key] = prepare_image(image['data'], **transform)
+        else:
+            raise ValueError(f"unsupported human reference image encoding: {image['encoding']}")
+    observation['images'] = images
+    return observation
+
+
+def prepare_compressed_image(
+    payload: bytes,
+    convert_bgr_to_rgb: bool,
+    height: int,
+    width: int,
+    resize_pad: bool = True,
+    image_layout: str = "chw",
+) -> np.ndarray:
+    """Prepare captured compressed pixels without the RGB->BGR->RGB copies.
+
+    ROS compressed images decode as RGB in Pillow. Channel reversal commutes
+    with per-channel bilinear resize/padding, so retain RGB throughout resize
+    and reverse once only when the configured policy actually expects BGR.
+    """
+    # Stay in Pillow through resize. Going through ndarray here would copy
+    # the full decoded frame out of Pillow and straight back into it.
+    with Image.open(io.BytesIO(payload)) as source:
+        rgb = source.convert("RGB")
+    if resize_pad:
+        scale = min(width / rgb.width, height / rgb.height)
+        new_w, new_h = max(1, round(rgb.width * scale)), max(1, round(rgb.height * scale))
+        resized = rgb.resize((new_w, new_h), Image.Resampling.BILINEAR)
+        rgb = Image.new("RGB", (width, height), 0)
+        rgb.paste(resized, ((width-new_w)//2, (height-new_h)//2))
+    else:
+        rgb = rgb.resize((width, height), Image.Resampling.BILINEAR)
+    image = np.asarray(rgb)
+    if not convert_bgr_to_rgb:
+        image = image[:, :, ::-1].copy()
+    return np.transpose(image, (2, 0, 1)) if image_layout == "chw" else image

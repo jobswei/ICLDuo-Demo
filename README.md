@@ -172,5 +172,24 @@ Direct WebSocket control changes only the running policy. The dashboard and `pyt
 | `iclduo/dashboard/` | Web dashboard server and static assets. |
 | `start_server.py` | Policy/dashboard launcher. |
 | `iclduo/configuration.py` | Brain/action configuration loading. |
+| `client/` | EVA R1 Lite console, ROS2 transport, task presets and an independent Python environment. |
 
 Import the pipeline with `from iclduo.inference import ICLDuoPipeline`. CLI commands and task configuration paths remain as documented above. Existing trained checkpoint parameter names are preserved.
+
+## 6. Start the R1 Lite client
+
+The workstation client is included in [client/](client/README.md). Install its independent Python 3.10 environment once using uv:
+
+```bash
+uv sync --project client --python 3.10
+```
+
+From the repository root, start it directly:
+
+```bash
+python client/start_client.py
+```
+
+The entry point selects `client/.venv` automatically and loads ROS Humble. Open **http://127.0.0.1:8081/** for the EVA console. The default workstation profile manages an SSH forward from `127.0.0.1:9000` to the existing `a100-firefly:8000` service. Task and endpoint arguments are optional overrides; use `--task cube` or `--task draw` for the other presets, or `--host 127.0.0.1 --port 8000` to connect directly to a local policy service. Select a human demonstration in the server dashboard before requesting inference from the client.
+
+The client retains the existing R1 Lite camera/joint mappings and synchronous 36-step action execution at 15 Hz. Its DDS profile comes from `FASTRTPS_DEFAULT_PROFILES_FILE`, `--dds-profile PATH`, or `~/.ros/fastdds_r1lite_super_client.xml`. Device settings, recordings and evaluation outputs are stored under `work_dirs/client/`. Use `--dry-run` to validate settings without connecting to the server or hardware. See the [client guide](client/README.md) for ROS prerequisites, workstation settings and tests.

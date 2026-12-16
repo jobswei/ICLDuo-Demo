@@ -1,0 +1,82 @@
+[project]
+name = "iclduo-client"
+version = "0.1.0"
+description = "EVA-based R1 Lite client for ICLDuo inference."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "addict>=2.4.0",
+    "av>=17.1.0",
+    "flask>=3.1,<4",
+    "h5py==3.13.0",
+    "imageio==2.37.3",
+    "imageio-ffmpeg==0.6.0",
+    "jax==0.6.2",
+    "jaxlib==0.6.2",
+    "jaxls @ git+https://github.com/brentyi/jaxls.git@50a58be88c5ef74532f09e3f55268b4f02c490e3",
+    "msgpack==1.1.2",
+    "msgpack-numpy==0.4.8",
+    "mcap==1.4.0",
+    "matplotlib>=3.8,<4",
+    "numpy==1.26.4",
+    "opencv-python==4.10.0.84",
+    "openpi-client==0.1.2",
+    "pillow==12.2.0",
+    "psutil==7.1.0",
+    "pyarrow==23.0.0",
+    "pycollada==0.9.3",
+    "pydantic==2.11.7",
+    "pyroki @ git+https://github.com/chungmin99/pyroki.git@388e43e1fc0d0ee382968d3dd72970fd62a0450c",
+    "pyyaml==6.0.3",
+    "pyzmq>=25.0.0",
+    "rospkg==1.6.1",
+    "scipy==1.15.3",
+    "tqdm==4.67.3",
+    "trimesh==4.11.5",
+    "viser==1.0.26",
+    "websockets==13.1",
+    "yourdfpy==0.0.60",
+]
+
+[project.optional-dependencies]
+dev = [
+    "huggingface-hub>=1.20.1",
+    "tomli>=2.0.0; python_version < '3.11'",
+    "pyright==1.1.408",
+    "pytest==8.3.5",
+    "pytest-cov==6.0.0",
+    "ruff==0.15.9",
+]
+viz = [
+    "fast-simplification==0.1.13",
+]
+test-browser = ["playwright==1.62.0"]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+include = ["src", "tools"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+markers = ["unit: isolated tests with fake external boundaries", "integration: local protocol and configuration checks"]
