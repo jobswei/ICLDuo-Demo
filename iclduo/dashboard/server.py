@@ -58,7 +58,8 @@ class Dashboard:
     def demos(self, directory: str | None):
         state = self.read_state()
         if not directory:
-            directory = str(Path(state['human_demo']).parent)
+            demo = state.get('human_demo')
+            directory = str(Path(demo).parent if demo else self.media_root)
         path = self.allowed_path(directory)
         if not path.is_dir():
             raise FileNotFoundError('视频目录不存在')

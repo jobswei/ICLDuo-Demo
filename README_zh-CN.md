@@ -93,15 +93,13 @@ modelscope download JobsWei/hw_proj SHA256SUMS \
 
 ## 3. 启动 Server 和网页
 
-将服务器上的人类示范视频放到 `work_dirs/` 下，然后一条命令启动：
+在仓库根目录直接启动 Policy 和网页：
 
 ```bash
-mkdir -p work_dirs/demos
-cp /path/to/your/demo.mp4 work_dirs/demos/demo.mp4
-bash scripts/start_server.sh --task sort --human-demo work_dirs/demos/demo.mp4
+python start_server.py --task sort
 ```
 
-切换任务时使用 `--task cube` 或 `--task draw`，并提供对应的示范视频和已下载的权重。脚本会分别在 tmux 中启动 policy 和网页，等待模型就绪后输出访问地址、会话名及日志目录。
+切换任务时使用 `--task cube` 或 `--task draw`，并下载对应权重。启动器会分别在 tmux 中启动 Policy 和网页，等待模型就绪后输出访问地址、会话名及日志目录。随后打开网页，选择服务器上已有的视频或输入完整路径，点击“使用此示范”，再让客户端发起推理。启动时无需准备或指定示范视频。
 
 - Policy WebSocket：`ws://SERVER_IP:8000`；健康检查：`http://SERVER_IP:8000/healthz`。
 - 网页：`http://SERVER_IP:8080`。
@@ -113,23 +111,22 @@ bash scripts/start_server.sh --task sort --human-demo work_dirs/demos/demo.mp4
 指定设备、seed 和端口：
 
 ```bash
-bash scripts/start_server.sh --task draw \
-  --human-demo work_dirs/demos/demo.mp4 \
+python start_server.py --task draw \
   --device cuda:0 --brain-device cuda:1 --seed 66 \
   --port 8000 --dashboard-port 8080
 ```
 
 单卡使用时将两个 device 都设为 `cuda:0`，并保证显存充足。默认等待模型加载 600 秒，可通过 `--timeout 秒数` 调整。脚本可以复用配置匹配的网页；如果 policy 端口已占用，或网页端口由其他服务、旧版网页占用，会提示停止旧服务或更换端口，不会自动结束已有进程。
 
-使用 `--dry-run` 可以只检查所选权重路径和启动参数，不启动服务。通过 `ICLDUO_PYTHON=/path/to/python bash scripts/start_server.sh ...` 指定 Python。自定义模型对可使用 `--brain-config PATH --act-config PATH`，输出目录用 `--output-dir PATH` 指定；示范和输出都在 `work_dirs/` 以外时，使用 `--media-root PATH` 设置它们共同所在的目录。
+使用 `--dry-run` 可以只检查所选权重路径和启动参数，不启动服务。通过 `/path/to/python start_server.py ...` 指定 Python。需要启动时预选视频可使用可选参数 `--human-demo PATH`。自定义模型对可使用 `--brain-config PATH --act-config PATH`，输出目录用 `--output-dir PATH` 指定；`--media-root PATH` 设置网页可访问的视频和输出的共同目录，默认是 `work_dirs/`。直接选择该范围内已有的视频即可，无需复制到固定的 `demos/` 目录。
 
 命令行切换 Demo：
 
 ```bash
-bash scripts/set_demo.sh "/absolute/path/inside/work_dirs/demo.mp4"
+python -m iclduo.serving.demo "/absolute/path/inside/work_dirs/demo.mp4"
 ```
 
-当前服务记录在 `work_dirs/debug/iclduo_current_server.json`。重启时执行其中记录的 `launch.sh`，即可保留已修改的示范路径和 seed。全部参数见 `bash scripts/start_server.sh --help`。
+当前服务记录在 `work_dirs/debug/iclduo_current_server.json`。重启时执行其中记录的 `launch.sh`，即可保留已修改的示范路径和 seed。全部参数见 `python start_server.py --help`。
 
 ## 4. 客户端协议
 
@@ -159,7 +156,7 @@ actions = client.infer(observation)["actions"]
 {"kind": "shutdown"}
 ```
 
-直接通过 WebSocket 修改只对运行中的 policy 生效；网页和 `scripts/set_demo.sh` 还会保存配置。相同输入与 seed 会产生相同的采样噪声，完整输出的可复现性还取决于模型执行方式和硬件。
+直接通过 WebSocket 修改只对运行中的 policy 生效；网页和 `python -m iclduo.serving.demo` 还会保存配置。相同输入与 seed 会产生相同的采样噪声，完整输出的可复现性还取决于模型执行方式和硬件。
 
 ## 5. 代码组织
 
@@ -172,7 +169,7 @@ actions = client.infer(observation)["actions"]
 | `iclduo/diffusion/` | 推理采样调度器。 |
 | `iclduo/serving/` | OpenPI 服务、WebSocket 协议、序列化及示范/seed 控制。 |
 | `iclduo/dashboard/` | 网页服务和静态资源。 |
-| `iclduo/launch.py` | Policy 与网页启动器。 |
+| `start_server.py` | Policy 与网页启动器。 |
 | `iclduo/configuration.py` | 大小脑配置加载。 |
 
 推理管线通过 `from iclduo.inference import ICLDuoPipeline` 导入。命令行用法和任务配置路径沿用上文；已训练 checkpoint 的参数名称保持一致。

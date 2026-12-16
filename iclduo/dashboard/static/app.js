@@ -57,7 +57,7 @@ function renderSelection() {
   $('selectionBadge').textContent = active ? '当前示范' : '待切换';
   $('selectionBadge').classList.toggle('pending', !active);
   $('switchButton').disabled = ui.switching || !ui.status?.online || !$('demoPathInput').value.trim();
-  $('switchButton').textContent = ui.switching ? '正在切换…' : '切换 Demo';
+  $('switchButton').textContent = ui.switching ? '正在切换…' : current ? '切换 Demo' : '使用此示范';
   for (const id of ['demoPathInput', 'previewButton', 'directoryButton', 'directoryInput']) $(id).disabled = ui.switching;
   $('seedInput').disabled = ui.switching || !ui.status?.online || !ui.status?.supports_set_seed;
   $('seedButton').disabled = $('seedInput').disabled;
@@ -120,11 +120,12 @@ async function loadDemos(directory) {
 
 function showBrain(video, historical = false) {
   ui.history = historical ? video : null;
+  const needsDemo = !ui.status?.current_demo;
   setText('brainFilename', video ? video.episode : '等待生成');
   $('brainFilename').title = video?.path || '';
-  setVideo('brain', video, '等待新一轮生成', '客户端发起本轮首次推理后，视频会自动显示在这里。');
+  setVideo('brain', video, needsDemo ? '请选择人类示范' : '等待新一轮生成', needsDemo ? '选择左侧视频或输入完整路径，点击“使用此示范”。' : '客户端发起本轮首次推理后，视频会自动显示在这里。');
   setText('brainVideoInfo', video ? `${historical ? '历史记录 · ' : ''}${video.frames ? `${video.frames} 帧 · ` : ''}${video.fps ? `${video.fps} FPS` : '机器人视频'}` : '等待本轮首次推理');
-  setText('outputNotice', historical ? `正在回看 ${video.episode}，对应示范 ${basename(video.human_demo)}。勾选自动跟随可返回当前结果。` : video ? `${video.episode} · 对应示范 ${basename(video.human_demo)} · ${timeLabel(video.modified)}` : '当前 demo 还没有本轮生成结果。客户端发起首次推理后，视频会自动显示。');
+  setText('outputNotice', historical ? `正在回看 ${video.episode}，对应示范 ${basename(video.human_demo)}。勾选自动跟随可返回当前结果。` : video ? `${video.episode} · 对应示范 ${basename(video.human_demo)} · ${timeLabel(video.modified)}` : needsDemo ? '请先在网页中设置人类示范，再让客户端发起推理。' : '当前 demo 还没有本轮生成结果。客户端发起首次推理后，视频会自动显示。');
 }
 
 function renderHistory() {

@@ -33,6 +33,25 @@ def switch_lock(state_file: Path):
         yield
 
 
+def _launch_with_option(launch: Path, flag: str, value: str) -> str:
+    lines = launch.read_text().splitlines(keepends=True)
+    matches = [index for index, line in enumerate(lines)
+               if line.strip().startswith(flag + ' ')]
+    if len(matches) > 1:
+        raise ValueError(f'Launch script contains multiple {flag} arguments')
+    if matches:
+        index = matches[0]
+        line = lines[index]
+        indent = line[:len(line) - len(line.lstrip())]
+        continuation = ' ' + chr(92) if line.rstrip().endswith(chr(92)) else ''
+        lines[index] = f'{indent}{flag} {shlex.quote(value)}{continuation}\n'
+    else:
+        index = next(index for index, line in enumerate(lines)
+                     if line.startswith('exec '))
+        lines.insert(index + 1, f'  {flag} {shlex.quote(value)} ' + chr(92) + '\n')
+    return ''.join(lines)
+
+
 def switch_demo(demo: Path, state_file: Path) -> dict:
     demo = demo.expanduser().absolute()
     if not demo.is_file():
@@ -41,16 +60,7 @@ def switch_demo(demo: Path, state_file: Path) -> dict:
         state = json.loads(state_file.read_text())
         run_dir = Path(state['run_dir'])
         launch = Path(state['launch_script'])
-        lines = launch.read_text().splitlines(keepends=True)
-        matches = [i for i, line in enumerate(lines)
-                   if line.strip().startswith('--human-demo ')]
-        if len(matches) != 1:
-            raise ValueError(f'启动配置中需要唯一的 --human-demo：{launch}')
-        index = matches[0]
-        line = lines[index]
-        indent = line[:len(line) - len(line.lstrip())]
-        continuation = ' ' + chr(92) if line.rstrip().endswith(chr(92)) else ''
-        lines[index] = f'{indent}--human-demo {shlex.quote(str(demo))}{continuation}\n'
+        launch_text = _launch_with_option(launch, '--human-demo', str(demo))
         readiness_path = run_dir / 'readiness.json'
         readiness = json.loads(readiness_path.read_text())
         port = int(state['listen'].rsplit(':', 1)[1])
@@ -67,7 +77,7 @@ def switch_demo(demo: Path, state_file: Path) -> dict:
         if not Path(metadata['human_demo']).samefile(demo):
             raise RuntimeError(f'服务返回了不同的 demo：{metadata["human_demo"]}')
         try:
-            atomic_write(launch, ''.join(lines))
+            atomic_write(launch, launch_text)
             atomic_write(run_dir / 'human_demo.json', json.dumps({
                 'path': str(demo), 'response': response,
             }, indent=2) + '\n')
@@ -87,23 +97,7 @@ def set_policy_seed(seed: int, state_file: Path) -> dict:
         state = json.loads(state_file.read_text())
         run_dir = Path(state['run_dir'])
         launch_path = Path(state['launch_script'])
-        lines = launch_path.read_text().splitlines(keepends=True)
-        matches = [index for index, line in enumerate(lines)
-                   if line.strip().startswith('--seed ')]
-        if len(matches) > 1:
-            raise ValueError('Launch script contains multiple --seed arguments')
-        if matches:
-            index = matches[0]
-            line = lines[index]
-            indent = line[:len(line) - len(line.lstrip())]
-            continuation = ' ' + chr(92) if line.rstrip().endswith(chr(92)) else ''
-            lines[index] = f'{indent}--seed {seed}{continuation}\n'
-        else:
-            demo_lines = [index for index, line in enumerate(lines)
-                          if line.strip().startswith('--human-demo ')]
-            if len(demo_lines) != 1:
-                raise ValueError('Launch script requires a unique --human-demo argument')
-            lines.insert(demo_lines[0], f'  --seed {seed} ' + chr(92) + '\n')
+        launch_text = _launch_with_option(launch_path, '--seed', str(seed))
         readiness_path = run_dir / 'readiness.json'
         readiness = json.loads(readiness_path.read_text())
         port = int(state['listen'].rsplit(':', 1)[1])
@@ -118,7 +112,7 @@ def set_policy_seed(seed: int, state_file: Path) -> dict:
         if metadata.get('policy_seed') != seed:
             raise RuntimeError('Policy returned a different seed')
         try:
-            atomic_write(launch_path, ''.join(lines))
+            atomic_write(launch_path, launch_text)
             for destination_path, data in [(state_file, state), (readiness_path, readiness)]:
                 data.update(policy_seed=seed, websocket_metadata=metadata)
                 atomic_write(destination_path, json.dumps(data, indent=2) + '\n')

@@ -18,10 +18,10 @@ import urllib.request
 import yaml
 from websockets.sync.client import connect
 
-from .serving.demo import atomic_write, switch_lock
-from .serving.msgpack_numpy import unpackb
+from iclduo.serving.demo import atomic_write, switch_lock
+from iclduo.serving.msgpack_numpy import unpackb
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 
 
 def port_open(port: int) -> bool:
@@ -86,7 +86,7 @@ def write_launch(path: Path, module: str, options: list[tuple[str, list[str]]],
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', choices=('sort', 'cube', 'draw'), default='sort')
-    parser.add_argument('--human-demo', required=True, type=Path)
+    parser.add_argument('--human-demo', type=Path, help='Optional initial demonstration; otherwise select one in the dashboard')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--brain-device', default='cuda:1')
     parser.add_argument('--seed', type=int, default=0)
@@ -113,21 +113,25 @@ def main() -> int:
         parser.error('Use two different ports and a positive timeout')
     if len(set(args.camera_keys)) != 3:
         parser.error('Camera names must be unique')
-    demo = args.human_demo.expanduser().resolve()
+    demo = args.human_demo.expanduser().resolve() if args.human_demo is not None else None
+    demo_path = str(demo) if demo is not None else None
     media_root = args.media_root.expanduser().resolve()
     output = (args.output_dir or ROOT / f'work_dirs/policy/iclduo_{args.task}').expanduser().resolve()
     state_file = args.state_file.expanduser().resolve()
-    if not demo.is_file():
-        parser.error(f'Demonstration does not exist: {demo}')
-    if demo.suffix.lower() not in {'.mp4', '.mov', '.webm', '.m4v'}:
-        parser.error('Demo must be an MP4, MOV, WebM, or M4V video')
-    if not demo.is_relative_to(media_root) or not output.is_relative_to(media_root):
-        parser.error('Demo and output directory must both be inside --media-root')
+    if demo is not None:
+        if not demo.is_file():
+            parser.error(f'Demonstration does not exist: {demo}')
+        if demo.suffix.lower() not in {'.mp4', '.mov', '.webm', '.m4v'}:
+            parser.error('Demo must be an MP4, MOV, WebM, or M4V video')
+        if not demo.is_relative_to(media_root):
+            parser.error('Demo must be inside --media-root')
+    if not output.is_relative_to(media_root):
+        parser.error('Output directory must be inside --media-root')
     configs = {stage: read_config(getattr(args, f'{stage}_config') or
                                  ROOT / f'configs/{args.task}/{stage}.yaml', stage)
                for stage in ('brain', 'act')}
     if args.dry_run:
-        print(json.dumps({'task': args.task, 'human_demo': str(demo), 'policy_port': args.port,
+        print(json.dumps({'task': args.task, 'human_demo': demo_path, 'policy_port': args.port,
                           'dashboard_port': args.dashboard_port, 'policy_seed': args.seed,
                           'brain_device': args.brain_device, 'device': args.device,
                           'state_file': str(state_file), 'output_dir': str(output),
@@ -164,9 +168,11 @@ def main() -> int:
     policy_options = [('--brain-config', [str(run / 'brain.yaml')]),
                       ('--act-config', [str(run / 'act.yaml')]),
                       ('--device', [args.device]), ('--brain-device', [args.brain_device]),
-                      ('--seed', [str(args.seed)]), ('--human-demo', [str(demo)]),
+                      ('--seed', [str(args.seed)]),
                       ('--output-dir', [str(output)]), ('--camera-keys', args.camera_keys),
                       ('--host', [args.host]), ('--port', [str(args.port)])]
+    if demo is not None:
+        policy_options.append(('--human-demo', [demo_path]))
     dashboard_options = [('--host', [args.host]), ('--port', [str(args.dashboard_port)]),
                          ('--state-file', [str(state_file)]), ('--media-root', [str(media_root)])]
     for stage, config in configs.items():
@@ -180,8 +186,8 @@ def main() -> int:
              'tmux_session': sessions['policy'], 'dashboard_port': args.dashboard_port,
              'brain_checkpoint': configs['brain']['model']['pretrained_state_dict'],
              'act_checkpoint': configs['act']['model']['pretrained_state_dict'],
-             'human_demo': str(demo), 'human_demo_configured': True, 'policy_seed': args.seed,
-             'websocket_metadata': {'human_demo': str(demo), 'output_dir': str(output),
+             'human_demo': demo_path, 'human_demo_configured': demo is not None, 'policy_seed': args.seed,
+             'websocket_metadata': {'human_demo': demo_path, 'output_dir': str(output),
                                     'policy_seed': args.seed}}
 
     def save_state():
@@ -215,7 +221,8 @@ def main() -> int:
                 with connect(f'ws://127.0.0.1:{args.port}', compression=None,
                              max_size=None, open_timeout=2) as websocket:
                     metadata = unpackb(websocket.recv(timeout=3))
-                if not Path(metadata['human_demo']).samefile(demo) or metadata['policy_seed'] != args.seed:
+                if (demo is not None and (not metadata.get('human_demo') or
+                        not Path(metadata['human_demo']).samefile(demo))) or metadata['policy_seed'] != args.seed:
                     raise RuntimeError('The policy returned unexpected demo or seed metadata')
                 status = http_json(args.dashboard_port, '/api/status')
                 if status.get('online') and status.get('port') == args.port:
@@ -230,7 +237,7 @@ def main() -> int:
             state = json.loads(state_file.read_text())
             state.update(status='ready', running=True,
                          pid=int((run / 'launch.pid').read_text()))
-            if state['human_demo'] == str(demo) and state['policy_seed'] == args.seed:
+            if state['human_demo'] == demo_path and state['policy_seed'] == args.seed:
                 state['websocket_metadata'] = metadata
             save_state()
         print(f'Ready. Policy: ws://SERVER_IP:{args.port}\n'

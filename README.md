@@ -94,15 +94,13 @@ All models are stored under `work_dirs/Checkpoints/`; `hw_proj/train/` retains t
 
 ## 3. Start the server and dashboard
 
-Put a server-side human demonstration under `work_dirs/`, then run one command:
+Start the policy and dashboard from the repository root:
 
 ```bash
-mkdir -p work_dirs/demos
-cp /path/to/your/demo.mp4 work_dirs/demos/demo.mp4
-bash scripts/start_server.sh --task sort --human-demo work_dirs/demos/demo.mp4
+python start_server.py --task sort
 ```
 
-Use `--task cube` or `--task draw` with the corresponding demonstration and downloaded weights. The launcher starts both services in separate tmux sessions, waits for readiness, and prints their URLs, session name, and log directory.
+Use `--task cube` or `--task draw` with the corresponding downloaded weights. The launcher starts both services in separate tmux sessions, waits for readiness, and prints their URLs, session name, and log directory. Then open the dashboard, select an existing server-side video or enter its full path, and click **Use this demonstration** before sending client inference requests. No initial video is required at startup.
 
 - Policy WebSocket: `ws://SERVER_IP:8000`; health check: `http://SERVER_IP:8000/healthz`.
 - Dashboard: `http://SERVER_IP:8080`.
@@ -114,23 +112,22 @@ The browser can preview and switch demos, change Policy Seed, and display curren
 Customize devices, seed, and ports:
 
 ```bash
-bash scripts/start_server.sh --task draw \
-  --human-demo work_dirs/demos/demo.mp4 \
+python start_server.py --task draw \
   --device cuda:0 --brain-device cuda:1 --seed 66 \
   --port 8000 --dashboard-port 8080
 ```
 
 For one GPU, set both device arguments to `cuda:0` and ensure sufficient free memory. Model loading times out after 600 seconds by default; use `--timeout SECONDS` to adjust it. A matching dashboard can be reused; an occupied policy port or an unrelated/older dashboard is reported without stopping it. Stop the old service or choose different ports.
 
-Use `--dry-run` to inspect the selected checkpoint paths and settings without starting services. `ICLDUO_PYTHON=/path/to/python bash scripts/start_server.sh ...` selects another interpreter. Use `--brain-config PATH --act-config PATH` for custom model pairs, `--output-dir PATH` for outputs, and `--media-root PATH` if both the demo and output are outside `work_dirs/`.
+Use `--dry-run` to inspect the selected checkpoint paths and settings without starting services. Run `/path/to/python start_server.py ...` to select another interpreter. `--human-demo PATH` optionally selects an initial video. Use `--brain-config PATH --act-config PATH` for custom model pairs, `--output-dir PATH` for outputs, and `--media-root PATH` to choose the directory containing permitted server-side videos and outputs (default: `work_dirs/`). Videos can stay in their existing locations within that directory.
 
 Switch a demo from the command line:
 
 ```bash
-bash scripts/set_demo.sh "/absolute/path/inside/work_dirs/demo.mp4"
+python -m iclduo.serving.demo "/absolute/path/inside/work_dirs/demo.mp4"
 ```
 
-The active deployment is recorded in `work_dirs/debug/iclduo_current_server.json`. Restart with its generated `launch.sh` to retain demo and seed changes. Show all launcher options with `bash scripts/start_server.sh --help`.
+The active deployment is recorded in `work_dirs/debug/iclduo_current_server.json`. Restart with its generated `launch.sh` to retain demo and seed changes. Show all launcher options with `python start_server.py --help`.
 
 ## 4. Client protocol
 
@@ -160,7 +157,7 @@ Control messages:
 {"kind": "shutdown"}
 ```
 
-Direct WebSocket control changes only the running policy. The dashboard and `scripts/set_demo.sh` also persist changes. Matching seeds reproduce sampled noise for matching inputs; full output reproducibility also depends on model execution and hardware.
+Direct WebSocket control changes only the running policy. The dashboard and `python -m iclduo.serving.demo` also persist changes. Matching seeds reproduce sampled noise for matching inputs; full output reproducibility also depends on model execution and hardware.
 
 ## 5. Code layout
 
@@ -173,7 +170,7 @@ Direct WebSocket control changes only the running policy. The dashboard and `scr
 | `iclduo/diffusion/` | Inference schedulers. |
 | `iclduo/serving/` | OpenPI service, WebSocket protocol, serialization, and demo/seed controls. |
 | `iclduo/dashboard/` | Web dashboard server and static assets. |
-| `iclduo/launch.py` | Policy/dashboard launcher. |
+| `start_server.py` | Policy/dashboard launcher. |
 | `iclduo/configuration.py` | Brain/action configuration loading. |
 
 Import the pipeline with `from iclduo.inference import ICLDuoPipeline`. CLI commands and task configuration paths remain as documented above. Existing trained checkpoint parameter names are preserved.

@@ -45,6 +45,7 @@ class OpenPiPolicyService:
             'supports_set_human_demo': True,
             'supports_set_seed': True,
             'policy_seed': action_seed if brain_seed == action_seed else None,
+            'human_demo': None,
         }
         if self.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
