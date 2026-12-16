@@ -196,7 +196,27 @@ python client/start_client.py
 
 ## 7. 汇报展示网页
 
-单独启动展示网页，无需加载模型或启动 policy：
+### 7.1 下载三组展示 Demo
+
+ModelScope **数据集仓库** [JobsWei/hw_proj](https://modelscope.cn/datasets/JobsWei/hw_proj) 提供 `demo.tar.zst`（约 **17.2 MB**），包含三组 sort 演示，每组都有 `human.mp4`、`imagine.mp4` 和 `robot.mp4`。仅展示录制好的案例时，只需下载这个压缩包，无需下载模型权重或启动 policy。
+
+在仓库根目录、激活 `iclduo` 环境后，依次执行以下命令。若需要认证，先按照第二章的命令登录 ModelScope：
+
+```bash
+sudo apt-get install -y zstd
+
+modelscope download JobsWei/hw_proj demo.tar.zst \
+  --repo-type dataset --local-dir work_dirs/Datasets/hw_proj
+
+mkdir -p work_dirs
+tar --zstd -xf work_dirs/Datasets/hw_proj/demo.tar.zst -C work_dirs
+```
+
+压缩包内已包含顶层 `demo/` 目录，因此解压目标应为 `work_dirs`。解压后恢复为 `work_dirs/demo/sort/{0,1,2}/`，共 9 段视频，同时保留空的 `cube/`、`draw/` 目录，方便后续增加案例。
+
+### 7.2 启动展示网页
+
+在仓库根目录单独启动展示网页，无需加载模型或启动 policy：
 
 ```bash
 python -m iclduo.showcase.server --host 0.0.0.0 --port 8090
@@ -216,6 +236,10 @@ work_dirs/demo/
       imagine.mp4     # 大脑生成的机器人示范
       robot.mp4       # 机器人执行实录
     1/
+      human.mp4
+      imagine.mp4
+      robot.mp4
+    2/
       human.mp4
       imagine.mp4
       robot.mp4

@@ -197,7 +197,27 @@ The client retains the existing R1 Lite camera/joint mappings and synchronous 36
 
 ## 7. Presentation gallery
 
-Start a separate presentation website without loading models or starting a policy:
+### 7.1 Download the three example demonstrations
+
+The **dataset** repository [JobsWei/hw_proj on ModelScope](https://modelscope.cn/datasets/JobsWei/hw_proj) includes `demo.tar.zst` (approximately **17.2 MB**). It contains three sorting cases, each with `human.mp4`, `imagine.mp4`, and `robot.mp4`. Only this archive is needed to view the recorded demonstrations; model weights and a running policy are unnecessary.
+
+Run these commands from the repository root with the `iclduo` environment activated. Use the ModelScope login command in Section 2 if authentication is required:
+
+```bash
+sudo apt-get install -y zstd
+
+modelscope download JobsWei/hw_proj demo.tar.zst \
+  --repo-type dataset --local-dir work_dirs/Datasets/hw_proj
+
+mkdir -p work_dirs
+tar --zstd -xf work_dirs/Datasets/hw_proj/demo.tar.zst -C work_dirs
+```
+
+The archive already contains the top-level `demo/` directory. Extracting into `work_dirs` restores `work_dirs/demo/sort/{0,1,2}/`, with nine videos in total; it also preserves empty `cube/` and `draw/` directories for additional cases.
+
+### 7.2 Start the presentation website
+
+Start the gallery from the repository root without loading models or starting a policy:
 
 ```bash
 python -m iclduo.showcase.server --host 0.0.0.0 --port 8090
@@ -217,6 +237,10 @@ work_dirs/demo/
       imagine.mp4     # Generated robot demonstration
       robot.mp4       # Recorded robot execution
     1/
+      human.mp4
+      imagine.mp4
+      robot.mp4
+    2/
       human.mp4
       imagine.mp4
       robot.mp4
