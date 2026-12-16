@@ -36,9 +36,11 @@ dependencies = [
 [project.scripts]
 iclduo-server = "iclduo.serving.server:main"
 iclduo-dashboard = "iclduo.dashboard.server:main"
+iclduo-showcase = "iclduo.showcase.server:main"
 
 [tool.setuptools.package-data]
 "iclduo.dashboard" = ["static/*"]
+"iclduo.showcase" = ["static/*"]
 
 [tool.setuptools.packages.find]
 include = ["iclduo*"]

@@ -170,6 +170,7 @@ Direct WebSocket control changes only the running policy. The dashboard and `pyt
 | `iclduo/diffusion/` | Inference schedulers. |
 | `iclduo/serving/` | OpenPI service, WebSocket protocol, serialization, and demo/seed controls. |
 | `iclduo/dashboard/` | Web dashboard server and static assets. |
+| `iclduo/showcase/` | Recorded demonstration gallery with a three-stage presentation player. |
 | `start_server.py` | Policy/dashboard launcher. |
 | `iclduo/configuration.py` | Brain/action configuration loading. |
 | `client/` | EVA R1 Lite console, ROS2 transport, task presets and an independent Python environment. |
@@ -193,3 +194,50 @@ python client/start_client.py
 The entry point selects `client/.venv` automatically and loads ROS Humble. Open **http://127.0.0.1:8081/** for the EVA console. The default workstation profile manages an SSH forward from `127.0.0.1:9000` to the existing `a100-firefly:8000` service. Task and endpoint arguments are optional overrides; use `--task cube` or `--task draw` for the other presets, or `--host 127.0.0.1 --port 8000` to connect directly to a local policy service. Select a human demonstration in the server dashboard before requesting inference from the client.
 
 The client retains the existing R1 Lite camera/joint mappings and synchronous 36-step action execution at 15 Hz. Its DDS profile comes from `FASTRTPS_DEFAULT_PROFILES_FILE`, `--dds-profile PATH`, or `~/.ros/fastdds_r1lite_super_client.xml`. Device settings, recordings and evaluation outputs are stored under `work_dirs/client/`. Use `--dry-run` to validate settings without connecting to the server or hardware. See the [client guide](client/README.md) for ROS prerequisites, workstation settings and tests.
+
+## 7. Presentation gallery
+
+Start a separate presentation website without loading models or starting a policy:
+
+```bash
+python -m iclduo.showcase.server --host 0.0.0.0 --port 8090
+```
+
+Open `http://SERVER_IP:8090`. The gallery presents **human demonstration → brain imagination → action execution**, with sequential playback, parallel comparison, speed and timeline controls, optional automatic next-case playback (off by default), large video previews, and a fullscreen presentation mode. Keyboard shortcuts: Space to play/pause, arrow keys to switch cases, F to enter presentation mode, and Escape to leave it.
+
+The gray-white presentation includes side-by-side ICLDuo architecture and SceneDuo data figures, each with a full-size preview.
+
+The gallery scans the following layout every five seconds. Add task or case directories to extend the collection; a partially populated case is also shown and updates when its remaining videos arrive.
+
+```text
+work_dirs/demo/
+  sort/
+    0/
+      human.mp4       # Human demonstration
+      imagine.mp4     # Generated robot demonstration
+      robot.mp4       # Recorded robot execution
+    1/
+      human.mp4
+      imagine.mp4
+      robot.mp4
+  cube/
+    0/
+      ...
+  draw/
+    0/
+      ...
+```
+
+MP4, MOV, M4V, and WebM extensions are supported, retaining the `human`, `imagine`, and `robot` basenames. Unsupported video codecs such as HEVC are automatically converted to browser-compatible H.264/AAC copies. Preview images and converted files are stored under `work_dirs/debug/showcase/posters/`; the original demo files are left untouched. These preparations use FFmpeg from the existing `imageio-ffmpeg` dependency, without GPU inference. Use `--demo-root PATH` or `--cache-dir PATH` to change these locations.
+
+An optional `meta.json` inside a case customizes its presentation text:
+
+```json
+{
+  "title": "Three-object sorting",
+  "description": "Follow the human demonstration, imagined robot motion, and recorded execution.",
+  "tag": "Sorting demonstration"
+}
+```
+
+An optional task-level `meta.json` accepts `title`, `english`, and `description`. Filesystem paths and administration controls are kept out of the presentation interface. A selected case can be shared using a URL such as `http://SERVER_IP:8090/?case=sort%2F0`.

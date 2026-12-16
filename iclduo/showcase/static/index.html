@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f3f5">
+  <meta name="description" content="2012 灵崑具身智能组 · 基于人类示教的世界动作模型：人类示范、大脑想象、小脑执行。">
+  <title>基于人类示教的世界动作模型 · 2012 灵崑具身智能组</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23191f2c'/%3E%3Cpath d='M10 14h12a8 8 0 0 1 0 16H10V14Zm8-4h12v16H18a8 8 0 0 1 0-16Z' fill='none' stroke='%238cabff' stroke-width='2.4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="m11 5-6 4H2v6h3l6 4V5Zm5 3a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="m11 5-6 4H2v6h3l6 4V5Zm5 4 6 6m-6 0 6-6"/></symbol>
+  </defs></svg>
+
+  <header class="site-header">
+    <a href="#" class="brand" aria-label="ICLDuo 首页"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12h16a10 10 0 0 1 0 20H6V12Zm12-5h16v20H18a10 10 0 0 1 0-20Z"/></svg><span>ICLDuo<span class="brand-dot">.</span></span></a>
+    <div class="project-identity"><p class="identity-team">2012-灵崑具身智能组</p><span class="identity-divider" aria-hidden="true">|</span><p class="header-title">基于人类示教的世界动作模型</p></div>
+    <nav aria-label="主导航"><a href="#theater" class="nav-active">能力演示</a><a href="#architecture">技术特色</a><a href="#collection">演示案例</a></nav>
+    <button class="button button-dark header-present" id="presentButton"><svg><use href="#i-expand"/></svg><span>进入演示</span></button>
+  </header>
+
+  <main>
+    <section class="theater-section" id="theater" aria-labelledby="theaterTitle">
+      <div class="section-heading"><div><h1 id="theaterTitle" class="showcase-title"><span class="title-team">2012-灵崑具身智能组</span><span class="title-model"><span class="title-separator" aria-hidden="true">|</span>基于人类示教的世界动作模型</span></h1></div><div class="library-status"><span class="status-dot"></span><span id="librarySummary">正在载入演示</span><button id="refreshButton" class="icon-button refresh-button" aria-label="刷新演示库" title="刷新演示库"><svg><use href="#i-replay"/></svg></button></div></div>
+      <div class="theater" id="theaterPanel">
+        <div class="theater-top"><div class="case-heading"><span class="task-label" id="taskLabel">DEMONSTRATION</span><h3 id="caseTitle">准备演示</h3><span id="caseOrdinal" class="ordinal">— / —</span></div><div class="mode-switch" aria-label="播放方式"><button id="sequenceMode" class="selected" aria-pressed="true">流程演示</button><button id="parallelMode" aria-pressed="false">并行对比</button></div><button id="exitPresent" class="icon-button exit-present" aria-label="退出演示模式"><svg><use href="#i-close"/></svg></button></div>
+        <div class="pipeline-labels" aria-label="演示流程：观察人类、想象未来、付诸行动">
+          <span class="pipeline-step"><i>01</i><span class="step-copy"><strong>观察人类</strong><small>OBSERVE</small></span></span><svg aria-hidden="true"><use href="#i-arrow"/></svg>
+          <span class="pipeline-step"><i>02</i><span class="step-copy"><strong>想象未来</strong><small>IMAGINE</small></span></span><svg aria-hidden="true"><use href="#i-arrow"/></svg>
+          <span class="pipeline-step"><i>03</i><span class="step-copy"><strong>付诸行动</strong><small>ACT</small></span></span>
+        </div>
+        <div class="stage-grid" id="stageGrid">
+          <article class="stage stage-human" data-stage="human" aria-label="人类示范视频"><div class="stage-screen"><video id="humanVideo" muted playsinline preload="metadata" aria-label="人类示范视频"></video><div class="stage-empty" id="humanEmpty" hidden><span>01</span><strong>示范视频即将加入</strong></div><button class="stage-expand" data-expand="human" aria-label="放大人类示范"><svg><use href="#i-expand"/></svg></button></div></article>
+          <article class="stage stage-imagine" data-stage="imagine" aria-label="大脑想象视频"><div class="stage-screen"><video id="imagineVideo" muted playsinline preload="metadata" aria-label="大脑想象视频"></video><div class="stage-empty" id="imagineEmpty" hidden><span>02</span><strong>想象视频即将加入</strong></div><button class="stage-expand" data-expand="imagine" aria-label="放大大脑想象"><svg><use href="#i-expand"/></svg></button></div></article>
+          <article class="stage stage-robot" data-stage="robot" aria-label="小脑执行实录"><div class="stage-screen"><video id="robotVideo" muted playsinline preload="metadata" aria-label="小脑执行实录"></video><div class="stage-empty" id="robotEmpty" hidden><span>03</span><strong>执行实录即将加入</strong></div><button class="stage-expand" data-expand="robot" aria-label="放大小脑执行"><svg><use href="#i-expand"/></svg></button></div></article>
+        </div>
+        <div class="case-switch-row"><span>探索更多演示案例 <small>切换案例，观看完整流程</small></span><div class="case-navigation"><button id="previousButton" class="case-switch-button" aria-label="上一个案例"><svg class="flip"><use href="#i-chevron"/></svg><span>上一个案例</span></button><button id="nextButton" class="case-switch-button case-switch-next" aria-label="下一个案例"><span>下一个案例</span><svg><use href="#i-chevron"/></svg></button></div></div>
+        <div class="transport"><div class="transport-primary"><button id="playButton" class="play-button" aria-label="开始演示"><svg id="playIcon"><use href="#i-play"/></svg></button><button id="replayButton" class="icon-button" aria-label="从头播放" title="从头播放"><svg><use href="#i-replay"/></svg></button><div class="playback-info"><strong id="playbackLabel">点击播放，开启完整演示</strong><span id="playbackHint">按顺序观看：人类示范 → 大脑想象 → 小脑执行</span></div></div><div class="transport-options"><label class="autoplay-toggle"><input type="checkbox" id="autoAdvance"><span class="toggle-track"></span>自动下一组</label><button id="soundButton" class="icon-button" aria-label="开启视频原声" aria-pressed="false" title="开启视频原声"><svg><use href="#i-muted"/></svg></button><select id="speedSelect" aria-label="播放速度"><option value="1">1.0×</option><option value="0.5">0.5×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select></div></div>
+        <div class="timeline-row"><span id="currentTime">00:00</span><input id="timeline" type="range" min="0" max="1000" value="0" aria-label="演示进度"><span id="totalTime">00:00</span></div>
+        <div class="theater-bottom"><span><i class="record-dot"></i> 演示回放 <span class="bottom-divider">/</span> <span id="currentTaskName">—</span></span><p id="caseDescription">正在读取演示内容。</p><span class="keyboard-hint"><kbd>空格</kbd> 播放 <kbd>←</kbd><kbd>→</kbd> 切换</span></div>
+        <div class="empty-library" id="emptyLibrary" hidden><span class="empty-orbit">↗</span><h3>新的演示，即将呈现</h3><p>演示内容准备完成后，将自动出现在这里。</p></div>
+      </div>
+    </section>
+
+    <section class="architecture-section" id="architecture" aria-labelledby="architectureTitle">
+      <div class="section-heading"><div><p class="eyebrow">MODEL &amp; DATA</p><h2 id="architectureTitle">模型架构与数据特色</h2></div></div>
+      <div class="architecture-grid">
+        <figure class="method-figure"><figcaption class="figure-caption"><span>模型架构 <small>ICLDuo</small></span><a class="figure-link" href="/method.png" target="_blank" rel="noopener" aria-label="查看完整模型架构图">查看原图 <svg><use href="#i-expand"/></svg></a></figcaption><a class="method-image figure-image" href="/method.png" target="_blank" rel="noopener" aria-label="放大模型架构图"><img src="/method.png" width="1520" height="612" alt="ICLDuo 模型架构：Brain 将人类示范和机器人初始观测转为机器人视频；Act 结合想象视频与当前观测生成动作，形成闭环；两个系统分别使用视频和视频动作数据训练。" loading="lazy"></a></figure>
+        <figure class="method-figure data-figure"><figcaption class="figure-caption"><span>数据特色 <small>SceneDuo</small></span><a class="figure-link" href="/data.png" target="_blank" rel="noopener" aria-label="查看完整数据特色图">查看原图 <svg><use href="#i-expand"/></svg></a></figcaption><a class="figure-image" href="/data.png" target="_blank" rel="noopener" aria-label="放大数据特色图"><img src="/data.png" width="758" height="620" alt="SceneDuo 数据特色：同一场景下通过人类示范区分手臂分配、物体选择、放置目标、朝向对齐和接触模式等任务变体，并展示轨迹数量与任务变体数量的分布。" loading="lazy"></a></figure>
+      </div>
+    </section>
+
+    <section class="collection-section" id="collection" aria-labelledby="collectionTitle"><div class="section-heading"><div><p class="eyebrow">DEMONSTRATION COLLECTION</p><h2 id="collectionTitle">在真实场景中，看见能力<span class="section-dot">.</span></h2></div><span class="collection-count" id="collectionCount">—</span></div><div id="taskFilters" class="task-filters" role="group" aria-label="按任务筛选"></div><div class="case-grid" id="caseGrid"></div><p id="noCases" class="no-cases" hidden>暂无可展示的案例，演示库更新后会自动呈现。</p></section>
+  </main>
+  <footer class="site-footer"><a href="#" class="footer-brand">ICLDuo<span>.</span></a><span>2012 灵崑具身智能组</span><span class="footer-meta">HUMAN DEMONSTRATION · ROBOT IMAGINATION · REAL EXECUTION</span></footer>
+  <dialog id="videoDialog" aria-labelledby="dialogTitle"><div class="dialog-heading"><h2 id="dialogTitle">视频预览</h2><button id="closeDialog" class="icon-button" aria-label="关闭预览"><svg><use href="#i-close"/></svg></button></div><video id="dialogVideo" controls playsinline></video></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -169,6 +169,7 @@ actions = client.infer(observation)["actions"]
 | `iclduo/diffusion/` | 推理采样调度器。 |
 | `iclduo/serving/` | OpenPI 服务、WebSocket 协议、序列化及示范/seed 控制。 |
 | `iclduo/dashboard/` | 网页服务和静态资源。 |
+| `iclduo/showcase/` | 录制演示展厅，以及人类示范、想象、执行的三阶段播放器。 |
 | `start_server.py` | Policy 与网页启动器。 |
 | `iclduo/configuration.py` | 大小脑配置加载。 |
 | `client/` | EVA R1 Lite 网页控制台、ROS2 传输、任务配置和独立 Python 环境。 |
@@ -192,3 +193,50 @@ python client/start_client.py
 入口自动使用 `client/.venv` 并加载 ROS Humble，控制台为 **http://127.0.0.1:8081/**。默认自动管理 `127.0.0.1:9000 → a100-firefly:8000` 的 SSH 转发，沿用工作站已有服务连接。`--task`、`--host`、`--port` 等参数仅作为扩展覆盖：例如 `--task cube` 或 `--task draw` 切换任务，`--host 127.0.0.1 --port 8000` 直连本地服务。先在服务端网页选择人类示范，再通过客户端控制台操作。
 
 客户端沿用 R1 Lite 的相机/关节映射和同步执行策略：每次执行 36 个动作，发布频率为 15 Hz。DDS 使用已有环境中的 `FASTRTPS_DEFAULT_PROFILES_FILE`，也可通过 `--dds-profile PATH` 指定；默认文件为 `~/.ros/fastdds_r1lite_super_client.xml`。设备配置、录制和评估输出位于 `work_dirs/client/`。追加 `--dry-run` 可只检查配置，不连接服务器和硬件。ROS 前置条件、设备设置和验证方法见 [客户端说明](client/README.md)。
+
+## 7. 汇报展示网页
+
+单独启动展示网页，无需加载模型或启动 policy：
+
+```bash
+python -m iclduo.showcase.server --host 0.0.0.0 --port 8090
+```
+
+访问 `http://SERVER_IP:8090`。网页展示 **人类示范 → 大脑想象 → 小脑执行**，支持按流程依次播放、三路并行对比、倍速、进度拖动、自动播放下一组（默认关闭）、单段视频放大和全屏演示模式。快捷键：空格播放/暂停，左右方向键切换案例，F 进入演示模式，Escape 退出。
+
+灰白色展示界面包含左右并排的 ICLDuo 模型架构图与 SceneDuo 数据特色图，均支持查看原图。
+
+网页每五秒扫描以下目录结构。添加任务或案例目录即可扩充展示；视频尚未齐全的案例也会显示，补齐后自动更新。
+
+```text
+work_dirs/demo/
+  sort/
+    0/
+      human.mp4       # 人类示范
+      imagine.mp4     # 大脑生成的机器人示范
+      robot.mp4       # 机器人执行实录
+    1/
+      human.mp4
+      imagine.mp4
+      robot.mp4
+  cube/
+    0/
+      ...
+  draw/
+    0/
+      ...
+```
+
+支持 MP4、MOV、M4V、WebM 后缀，文件名主体保持为 `human`、`imagine`、`robot`。HEVC 等浏览器不兼容的编码会自动生成 H.264/AAC 播放副本；封面和兼容副本保存在 `work_dirs/debug/showcase/posters/`，不会改动原始 Demo。准备过程使用现有 `imageio-ffmpeg` 依赖提供的 FFmpeg，不运行 GPU 推理。通过 `--demo-root PATH` 或 `--cache-dir PATH` 可以修改数据和缓存目录。
+
+在案例目录放入可选的 `meta.json`，可以自定义展示文案：
+
+```json
+{
+  "title": "三物体分拣演示",
+  "description": "对照观看人类示范、机器人想象与真实执行过程。",
+  "tag": "分拣示范"
+}
+```
+
+任务目录下也可放入 `meta.json`，设置 `title`、`english`、`description`。展示界面不呈现文件路径和管理操作。可以通过 `http://SERVER_IP:8090/?case=sort%2F0` 直接分享某组案例。
